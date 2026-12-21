@@ -113,7 +113,7 @@ export default function OverviewTab({ onNavigate }: { onNavigate: (tab: "models"
                 <p className="font-medium text-sm">{m.name}</p>
               </div>
               <span className="text-sm font-semibold text-accent-2">
-                {m.avgScore?.toFixed(1)} / 3 · {m.ratingCount}
+                {m.avgScore?.toFixed(1)} / 4 · {m.ratingCount}
               </span>
             </div>
           ))}

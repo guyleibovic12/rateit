@@ -16,6 +16,7 @@ declare global {
 
 function init(): Database.Database {
   const db = new Database(path.join(DATA_DIR, "rateit.db"));
+  db.pragma("busy_timeout = 5000");
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
 

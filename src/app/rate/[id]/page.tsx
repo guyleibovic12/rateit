@@ -17,9 +17,10 @@ interface ModelWithImages {
 }
 
 const SCORES = [
-  { value: 1, label: "לא טוב", className: "bg-danger text-white" },
-  { value: 2, label: "טוב", className: "bg-accent-2 text-black" },
-  { value: 3, label: "מצוין", className: "bg-success text-white" },
+  { value: 1, label: "לא להביא", detail: undefined, className: "bg-danger text-white" },
+  { value: 2, label: "להביא", detail: "בלי השלמות", className: "bg-accent-2 text-black" },
+  { value: 3, label: "דגם טוב", detail: "2 קרטונים", className: "bg-info text-white" },
+  { value: 4, label: "דגם מצוין", detail: "להביא הרבה", className: "bg-success text-white" },
 ] as const;
 
 export default function RateDetailPage() {
@@ -121,7 +122,7 @@ export default function RateDetailPage() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (["1", "2", "3"].includes(e.key)) {
+      if (["1", "2", "3", "4"].includes(e.key)) {
         rate(Number(e.key));
       } else if (e.key === "ArrowRight") {
         goNext();
@@ -206,23 +207,24 @@ export default function RateDetailPage() {
           {current.notes && <p className="text-muted text-sm pt-1">{current.notes}</p>}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           {SCORES.map((s) => (
             <button
               key={s.value}
               disabled={saving}
               onClick={() => rate(s.value)}
-              className={`rounded-xl py-5 font-semibold transition active:scale-[0.97] disabled:opacity-50 ${
+              className={`rounded-xl py-4 px-2 font-semibold transition active:scale-[0.97] disabled:opacity-50 ${
                 current.myRating === s.value ? s.className : "bg-surface-2 text-foreground border border-border"
               }`}
             >
-              <span className="block text-lg">{s.value}</span>
-              <span className="block text-xs mt-1">{s.label}</span>
+              <span className="block text-lg leading-none">{s.value}</span>
+              <span className="block text-sm mt-1.5">{s.label}</span>
+              {s.detail && <span className="block text-xs opacity-80 mt-0.5">{s.detail}</span>}
             </button>
           ))}
         </div>
         <p className="text-center text-muted text-xs mt-2">
-          אפשר להקיש 1-3 במקלדת, חצים לניווט, ולחיצה חוזרת על אותו ציון מבטלת אותו
+          אפשר להקיש 1-4 במקלדת, חצים לניווט, ולחיצה חוזרת על אותו ציון מבטלת אותו
         </p>
 
         <div className="mt-6 grid grid-cols-2 gap-3">

@@ -11,6 +11,7 @@
   --border: #e3e5ea;
   --success: #1f9d55;
   --danger: #d6295a;
+  --info: #1d6fd6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -25,6 +26,7 @@
     --border: #2a2f3a;
     --success: #3ddc84;
     --danger: #ff5577;
+    --info: #4f9cff;
   }
 }
 
@@ -39,6 +41,7 @@
   --border: #2a2f3a;
   --success: #3ddc84;
   --danger: #ff5577;
+  --info: #4f9cff;
 }
 
 @theme inline {
@@ -52,6 +55,7 @@
   --color-border: var(--border);
   --color-success: var(--success);
   --color-danger: var(--danger);
+  --color-info: var(--info);
   --font-sans: var(--font-sans);
 }
 

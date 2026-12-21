@@ -15,11 +15,17 @@ interface ModelWithImages {
   myRating: number | null;
 }
 
-const SCORE_LABELS: Record<number, string> = { 1: "לא טוב", 2: "טוב", 3: "מצוין" };
+const SCORE_LABELS: Record<number, string> = {
+  1: "לא להביא",
+  2: "בלי השלמות",
+  3: "טוב - 2 קרטונים",
+  4: "מצוין - הרבה",
+};
 const SCORE_COLORS: Record<number, string> = {
   1: "bg-danger text-white",
   2: "bg-accent-2 text-black",
-  3: "bg-success text-white",
+  3: "bg-info text-white",
+  4: "bg-success text-white",
 };
 
 type Filter = "all" | "rated" | "unrated";

@@ -21,11 +21,17 @@ interface MySummary {
   totals: { rated: number; totalModels: number; byScore: Record<number, number> };
 }
 
-const SCORE_LABELS: Record<number, string> = { 1: "לא טוב", 2: "טוב", 3: "מצוין" };
+const SCORE_LABELS: Record<number, string> = {
+  1: "לא להביא",
+  2: "בלי השלמות",
+  3: "טוב - 2 קרטונים",
+  4: "מצוין - הרבה",
+};
 const SCORE_COLORS: Record<number, string> = {
   1: "bg-danger text-white",
   2: "bg-accent-2 text-black",
-  3: "bg-success text-white",
+  3: "bg-info text-white",
+  4: "bg-success text-white",
 };
 
 function formatDay(iso: string): string {
@@ -157,17 +163,17 @@ export default function MySummaryPage() {
           </div>
         </section>
 
-        <section className="grid grid-cols-3 gap-2">
-          {[1, 2, 3].map((s) => (
+        <section className="grid grid-cols-2 gap-2">
+          {[1, 2, 3, 4].map((s) => (
             <button
               key={s}
               onClick={() => setScoreFilter((prev) => (prev === s ? null : s))}
               className={`rounded-2xl p-3 text-center border transition active:scale-[0.98] ${
-                scoreFilter === s ? "bg-accent border-accent text-white" : "bg-surface border-border"
+                scoreFilter === s ? `${SCORE_COLORS[s]} border-transparent` : "bg-surface border-border"
               }`}
             >
               <p className="text-2xl font-bold">{data.totals.byScore[s] ?? 0}</p>
-              <p className={`text-xs ${scoreFilter === s ? "text-white/90" : "text-muted"}`}>
+              <p className={`text-xs ${scoreFilter === s ? "opacity-90" : "text-muted"}`}>
                 {SCORE_LABELS[s]}
               </p>
             </button>
