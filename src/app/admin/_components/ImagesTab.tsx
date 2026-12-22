@@ -16,14 +16,22 @@ interface ImageRow {
   filename: string;
 }
 
+interface UploadTotals {
+  assigned: number;
+  unassigned: number;
+  skipped: number;
+}
+
 const BATCH_SIZE = 20;
+const CHUNK_SIZE = 8 * 1024 * 1024; // 8MB per chunk — safely under Cloudflare's 100MB request limit
+const CHUNK_THRESHOLD = CHUNK_SIZE; // files larger than this are sent chunked instead of in one request
 
 export default function ImagesTab() {
   const [models, setModels] = useState<ModelOption[]>([]);
   const [unassigned, setUnassigned] = useState<ImageRow[] | null>(null);
   const [targetModel, setTargetModel] = useState<string>("");
   const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [progress, setProgress] = useState<{ label: string; done: number; total: number } | null>(null);
   const [msg, setMsg] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
@@ -54,6 +62,47 @@ export default function ImagesTab() {
     );
   }
 
+  async function uploadBatch(batch: File[]): Promise<UploadTotals> {
+    const fd = new FormData();
+    if (targetModel) fd.append("modelId", targetModel);
+    for (const f of batch) fd.append("files", f);
+
+    const res = await fetch("/api/images", { method: "POST", body: fd });
+    const { ok, data } = await parseJsonResponse(res);
+    if (!ok) throw new Error((data as { error?: string })?.error || "שגיאה בהעלאה");
+    const d = data as { assigned: number; unassigned: number; skipped?: number };
+    return { assigned: d.assigned, unassigned: d.unassigned, skipped: d.skipped || 0 };
+  }
+
+  async function uploadChunked(file: File, onChunkProgress: (done: number, total: number) => void): Promise<UploadTotals> {
+    const uploadId = crypto.randomUUID();
+    const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+
+    for (let i = 0; i < totalChunks; i++) {
+      const chunk = file.slice(i * CHUNK_SIZE, (i + 1) * CHUNK_SIZE);
+      const fd = new FormData();
+      fd.append("uploadId", uploadId);
+      fd.append("chunkIndex", String(i));
+      fd.append("totalChunks", String(totalChunks));
+      fd.append("originalName", file.name);
+      if (targetModel) fd.append("modelId", targetModel);
+      fd.append("chunk", chunk, file.name);
+
+      const res = await fetch("/api/images/chunk", { method: "POST", body: fd });
+      const { ok, data } = await parseJsonResponse(res);
+      if (!ok) throw new Error((data as { error?: string })?.error || "שגיאה בהעלאה מחולקת");
+
+      onChunkProgress(i + 1, totalChunks);
+
+      if (i === totalChunks - 1) {
+        const d = data as { assigned: number; unassigned: number; skipped?: number };
+        return { assigned: d.assigned, unassigned: d.unassigned, skipped: d.skipped || 0 };
+      }
+    }
+
+    return { assigned: 0, unassigned: 0, skipped: 0 };
+  }
+
   async function upload(fileList: FileList) {
     const files = Array.from(fileList).filter(isAcceptable);
     if (files.length === 0) {
@@ -62,10 +111,11 @@ export default function ImagesTab() {
     }
 
     const hasZip = files.some((f) => f.name.toLowerCase().endsWith(".zip"));
+    const smallFiles = files.filter((f) => f.size <= CHUNK_THRESHOLD);
+    const largeFiles = files.filter((f) => f.size > CHUNK_THRESHOLD);
 
     setUploading(true);
     setMsg("");
-    setProgress({ done: 0, total: files.length });
 
     let assigned = 0;
     let unassignedCount = 0;
@@ -73,30 +123,36 @@ export default function ImagesTab() {
     let failed = 0;
     let lastError = "";
 
-    for (let i = 0; i < files.length; i += BATCH_SIZE) {
-      const batch = files.slice(i, i + BATCH_SIZE);
-      const fd = new FormData();
-      if (targetModel) fd.append("modelId", targetModel);
-      for (const f of batch) fd.append("files", f);
-
+    for (let i = 0; i < smallFiles.length; i += BATCH_SIZE) {
+      const batch = smallFiles.slice(i, i + BATCH_SIZE);
+      setProgress({ label: "מעלה", done: i, total: smallFiles.length + largeFiles.length });
       try {
-        const res = await fetch("/api/images", { method: "POST", body: fd });
-        const { ok, data } = await parseJsonResponse(res);
-        if (!ok) {
-          failed += batch.length;
-          lastError = (data as { error?: string })?.error || "שגיאה בהעלאה";
-        } else {
-          const d = data as { assigned: number; unassigned: number; skipped?: number };
-          assigned += d.assigned;
-          unassignedCount += d.unassigned;
-          skippedCount += d.skipped || 0;
-        }
-      } catch {
+        const r = await uploadBatch(batch);
+        assigned += r.assigned;
+        unassignedCount += r.unassigned;
+        skippedCount += r.skipped;
+      } catch (err) {
         failed += batch.length;
-        lastError = "שגיאת רשת בהעלאה";
+        lastError = err instanceof Error ? err.message : "שגיאה בהעלאה";
       }
+    }
 
-      setProgress({ done: Math.min(i + BATCH_SIZE, files.length), total: files.length });
+    for (const file of largeFiles) {
+      try {
+        const r = await uploadChunked(file, (done, total) => {
+          setProgress({
+            label: `מעלה קובץ גדול (${file.name}) בחלקים`,
+            done,
+            total,
+          });
+        });
+        assigned += r.assigned;
+        unassignedCount += r.unassigned;
+        skippedCount += r.skipped;
+      } catch (err) {
+        failed += 1;
+        lastError = err instanceof Error ? err.message : "שגיאה בהעלאה מחולקת";
+      }
     }
 
     setUploading(false);
@@ -142,6 +198,7 @@ export default function ImagesTab() {
           ניתן לבחור דגם מסוים, או להעלות קבוצה שלמה — המערכת תנסה להתאים אוטומטית לפי שם הקובץ / מק&quot;ט,
           ותמונות שלא תואמו יחכו למיפוי ידני למטה. העלאה גדולה (מאות תמונות) מתבצעת אוטומטית בקבוצות קטנות.
           אפשר גם להעלות קובץ <strong>ZIP</strong> אחד (אפילו עם כמה תיקיות בפנים) — הוא ייפתח אוטומטית בשרת.
+          קבצים מעל 8MB (כמו ZIP גדול) מועלים אוטומטית בחלקים קטנים, כך שאין מגבלת גודל אמיתית.
         </p>
         <select
           value={targetModel}
@@ -211,7 +268,7 @@ export default function ImagesTab() {
               />
             </div>
             <p className="text-xs text-muted">
-              מעלה {progress.done} / {progress.total}...
+              {progress.label} {progress.done} / {progress.total}...
             </p>
           </div>
         )}

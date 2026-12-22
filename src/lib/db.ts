@@ -4,11 +4,14 @@ import path from "node:path";
 
 const DATA_DIR = process.env.DATA_DIR || path.join(process.cwd(), "data");
 const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
+const TMP_UPLOADS_DIR = path.join(DATA_DIR, "tmp-uploads");
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+fs.mkdirSync(TMP_UPLOADS_DIR, { recursive: true });
 
 export const uploadsDir = UPLOADS_DIR;
+export const tmpUploadsDir = TMP_UPLOADS_DIR;
 
 declare global {
   var __rateitDb: Database.Database | undefined;
