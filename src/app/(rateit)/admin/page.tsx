@@ -47,6 +47,12 @@ export default function AdminPage() {
             מסך דירוג
           </button>
           <button
+            onClick={() => router.push("/order")}
+            className="text-sm text-muted border border-border rounded-lg px-3 py-1.5"
+          >
+            הזמנות זכיינים
+          </button>
+          <button
             onClick={async () => {
               await fetch("/api/auth/logout", { method: "POST" });
               await refresh();

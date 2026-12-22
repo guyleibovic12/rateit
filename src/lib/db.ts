@@ -73,7 +73,79 @@ function init(): Database.Database {
 
     CREATE INDEX IF NOT EXISTS idx_ratings_user ON ratings(user_id);
     CREATE INDEX IF NOT EXISTS idx_ratings_model ON ratings(model_id);
+
+    -- ── Franchise ordering (merged from papaya-franchise-orders-2027) ──
+    -- A model is orderable when it has pairs set (see catalog query in api/order).
+    -- sku holds the papaya model-color code (e.g. 123456-001).
+
+    CREATE TABLE IF NOT EXISTS stores (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      hash TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1
+    );
+
+    CREATE TABLE IF NOT EXISTS store_sessions (
+      token TEXT PRIMARY KEY,
+      store_id TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
+      expires INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS orders (
+      store_id TEXT PRIMARY KEY REFERENCES stores(id) ON DELETE CASCADE,
+      store_name TEXT NOT NULL,
+      lines TEXT NOT NULL,
+      updated INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS drafts (
+      store_id TEXT PRIMARY KEY REFERENCES stores(id) ON DELETE CASCADE,
+      choices TEXT NOT NULL,
+      updated INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      until INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS upload_sessions (
+      id TEXT PRIMARY KEY,
+      target TEXT NOT NULL,
+      name TEXT NOT NULL,
+      size INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      created INTEGER NOT NULL
+    );
   `);
+
+  // Columns added when the order catalog and photo matching were merged into
+  // the rating catalog. ALTER is only run when the column is missing.
+  addColumns("models", {
+    description: "TEXT",
+    family: "TEXT",
+    gender: "TEXT",
+    sizes: "TEXT",
+    pairs: "INTEGER",
+    series: "TEXT",
+    skus: "TEXT",
+  });
+  addColumns("images", {
+    code: "TEXT",
+    updated: "INTEGER",
+  });
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_images_code ON images(code) WHERE code IS NOT NULL;`);
+
+  function addColumns(table: string, columns: Record<string, string>) {
+    const existing = new Set(
+      (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map((c) => c.name)
+    );
+    for (const [name, type] of Object.entries(columns)) {
+      if (!existing.has(name)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+    }
+  }
 
   return db;
 }
