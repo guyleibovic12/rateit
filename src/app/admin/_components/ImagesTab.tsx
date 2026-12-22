@@ -27,6 +27,7 @@ export default function ImagesTab() {
   const [msg, setMsg] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const folderRef = useRef<HTMLInputElement>(null);
+  const zipRef = useRef<HTMLInputElement>(null);
 
   async function load() {
     const [modelsRes, imagesRes] = await Promise.all([
@@ -44,12 +45,23 @@ export default function ImagesTab() {
     load();
   }, []);
 
+  function isAcceptable(f: File) {
+    return (
+      f.type.startsWith("image/") ||
+      f.name.toLowerCase().endsWith(".zip") ||
+      f.type === "application/zip" ||
+      f.type === "application/x-zip-compressed"
+    );
+  }
+
   async function upload(fileList: FileList) {
-    const files = Array.from(fileList).filter((f) => f.type.startsWith("image/"));
+    const files = Array.from(fileList).filter(isAcceptable);
     if (files.length === 0) {
-      setMsg("לא נמצאו קבצי תמונה בבחירה");
+      setMsg("לא נמצאו קבצי תמונה או ZIP בבחירה");
       return;
     }
+
+    const hasZip = files.some((f) => f.name.toLowerCase().endsWith(".zip"));
 
     setUploading(true);
     setMsg("");
@@ -57,6 +69,7 @@ export default function ImagesTab() {
 
     let assigned = 0;
     let unassignedCount = 0;
+    let skippedCount = 0;
     let failed = 0;
     let lastError = "";
 
@@ -73,9 +86,10 @@ export default function ImagesTab() {
           failed += batch.length;
           lastError = (data as { error?: string })?.error || "שגיאה בהעלאה";
         } else {
-          const d = data as { assigned: number; unassigned: number };
+          const d = data as { assigned: number; unassigned: number; skipped?: number };
           assigned += d.assigned;
           unassignedCount += d.unassigned;
+          skippedCount += d.skipped || 0;
         }
       } catch {
         failed += batch.length;
@@ -89,6 +103,7 @@ export default function ImagesTab() {
     setProgress(null);
     if (fileRef.current) fileRef.current.value = "";
     if (folderRef.current) folderRef.current.value = "";
+    if (zipRef.current) zipRef.current.value = "";
 
     const parts = [];
     if (assigned || unassignedCount) {
@@ -98,7 +113,8 @@ export default function ImagesTab() {
           : `${assigned} הותאמו אוטומטית, ${unassignedCount} ממתינות למיפוי ידני`
       );
     }
-    if (failed) parts.push(`${failed} תמונות נכשלו (${lastError})`);
+    if (hasZip && skippedCount) parts.push(`${skippedCount} קבצים לא-תמונה בתוך ה-ZIP דולגו`);
+    if (failed) parts.push(`${failed} נכשלו (${lastError})`);
     setMsg(parts.join(" · ") || "לא הועלה כלום");
 
     load();
@@ -125,6 +141,7 @@ export default function ImagesTab() {
         <p className="text-muted text-sm">
           ניתן לבחור דגם מסוים, או להעלות קבוצה שלמה — המערכת תנסה להתאים אוטומטית לפי שם הקובץ / מק&quot;ט,
           ותמונות שלא תואמו יחכו למיפוי ידני למטה. העלאה גדולה (מאות תמונות) מתבצעת אוטומטית בקבוצות קטנות.
+          אפשר גם להעלות קובץ <strong>ZIP</strong> אחד (אפילו עם כמה תיקיות בפנים) — הוא ייפתח אוטומטית בשרת.
         </p>
         <select
           value={targetModel}
@@ -139,7 +156,7 @@ export default function ImagesTab() {
           ))}
         </select>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           <label className="flex flex-col gap-1">
             <span className="text-xs text-muted">בחירת קבצים</span>
             <input
@@ -163,6 +180,19 @@ export default function ImagesTab() {
               webkitdirectory=""
               directory=""
               multiple
+              disabled={uploading}
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) upload(e.target.files);
+              }}
+              className="w-full text-xs text-muted"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
+            <span className="text-xs text-muted">קובץ ZIP</span>
+            <input
+              ref={zipRef}
+              type="file"
+              accept=".zip,application/zip,application/x-zip-compressed"
               disabled={uploading}
               onChange={(e) => {
                 if (e.target.files && e.target.files.length > 0) upload(e.target.files);
