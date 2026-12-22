@@ -44,7 +44,7 @@ export default function HomePage() {
             המשך לדירוג
           </Link>
           <Link href="/shop" className="block w-full rounded-xl border border-border bg-surface py-3.5 font-semibold">
-            להזמנה (עם קוד סניף)
+            להזמנה
           </Link>
           <button onClick={() => void logout()} className="w-full py-3 text-muted">
             התנתק
@@ -111,7 +111,7 @@ export default function HomePage() {
         <p className="text-center text-sm text-muted">
           רוצים להזמין בלי לדרג?{" "}
           <Link href="/shop" className="text-foreground font-medium underline underline-offset-4">
-            ישר להזמנה, עם קוד סניף
+            ישר להזמנה
           </Link>
         </p>
       </div>

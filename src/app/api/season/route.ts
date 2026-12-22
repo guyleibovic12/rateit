@@ -16,6 +16,7 @@ export const PATCH = route(async (req: Request) => {
     if (b.deadline !== null && !/^\d{4}-\d{2}-\d{2}$/.test(b.deadline)) throw bad("תאריך לא תקין");
     patch.deadline = b.deadline;
   }
+  if (b.param22 !== undefined) patch.param22 = String(b.param22 ?? "").trim().slice(0, 300) || null;
   if (b.open !== undefined) patch.open = !!b.open;
   if (b.rules !== undefined) {
     const { cartons: c, crowdedAbove, fewUpTo } = b.rules;

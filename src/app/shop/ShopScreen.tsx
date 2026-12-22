@@ -37,7 +37,7 @@ export default function ShopScreen({ fromRatings }: { fromRatings: boolean }) {
     return (
       <>
         <TopBar season={season?.name} name={session.user?.name ?? ""} onLogout={null}><RateLink signedIn={!!session.user} /></TopBar>
-        <StoreForm fromRatings={fromRatings} onDone={reload} />
+        <StoreForm needName={!session.user} fromRatings={fromRatings} onDone={reload} />
       </>
     );
   }
@@ -58,17 +58,18 @@ async function changeStore() {
   window.location.reload();
 }
 
-function StoreForm({ fromRatings, onDone }: { fromRatings: boolean; onDone: () => Promise<void> }) {
+function StoreForm({ needName, fromRatings, onDone }: { needName: boolean; fromRatings: boolean; onDone: () => Promise<void> }) {
   const { data, error: loadError } = useLoad<{ stores: { id: string; name: string }[] }>("/api/auth/store");
   const [storeId, setStoreId] = useState("");
   const [code, setCode] = useState("");
+  const [name, setName] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     try {
-      await api("/api/auth/store", "POST", { storeId, code });
+      await api("/api/auth/store", "POST", { storeId, code, name });
       await onDone();
     } catch (err) {
       setError(errorText(err));
@@ -81,8 +82,13 @@ function StoreForm({ fromRatings, onDone }: { fromRatings: boolean; onDone: () =
         <div className="text-center space-y-2">
           <Store className="mx-auto text-accent" size={36} />
           <h1 className="text-2xl font-bold">לאיזה סניף ההזמנה?</h1>
-          <p className="text-sm text-muted">{fromRatings ? "כדי להזמין צריך את קוד הסניף. מיד אחרי זה הטיוטה שלך תהיה מוכנה." : "בוחרים סניף ומקלידים את הקוד שקיבלתם."}</p>
+          <p className="text-sm text-muted">{fromRatings ? "כדי להזמין צריך את קוד הסניף. מיד אחרי זה הטיוטה שלך תהיה מוכנה." : needName ? "ממלאים שם, סניף ואת הקוד שקיבלתם." : "כדי להזמין צריך לבחור סניף ולהקליד את הקוד שלו."}</p>
         </div>
+        {needName && (
+          <label className="label"><span>השם שלך</span>
+            <input className="input min-h-12" autoComplete="name" maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+        )}
         <label className="label"><span>הסניף</span>
           <select className="input min-h-12" value={storeId} onChange={(e) => setStoreId(e.target.value)}>
             <option value="">בחירת סניף</option>
@@ -94,7 +100,7 @@ function StoreForm({ fromRatings, onDone }: { fromRatings: boolean; onDone: () =
         </label>
         {data?.stores.length === 0 && <Notice type="info">עדיין לא הוגדרו סניפים.</Notice>}
         {(error || loadError) && <Notice>{error || loadError}</Notice>}
-        <button className="btn btn-primary w-full min-h-12" disabled={busy || !storeId || !code}>המשך</button>
+        <button className="btn btn-primary w-full min-h-12" disabled={busy || !storeId || !code || (needName && !name.trim())}>המשך</button>
       </form>
     </main>
   );

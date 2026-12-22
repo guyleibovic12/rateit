@@ -2,6 +2,7 @@ import { bad, readJson, requireAdmin, requireUser, route } from "@/lib/api-utils
 import { imagesByModel } from "@/lib/catalog";
 import { createModel } from "@/lib/modelWrite";
 import { db } from "@/lib/db";
+import { IN_FILTER, VISIBLE } from "@/lib/season";
 
 /**
  * The rating catalog. Raters never receive other people's scores, so those
@@ -16,11 +17,11 @@ export const GET = route(async (req: Request) => {
     .prepare(
       `SELECT ${
         full
-          ? "m.*, (SELECT COUNT(*) FROM ratings x WHERE x.model_id = m.id) AS ratingCount"
+          ? `m.*, ${IN_FILTER} AS inFilter, (SELECT COUNT(*) FROM ratings x WHERE x.model_id = m.id) AS ratingCount`
           : "m.id, m.sku, m.name, m.brand, m.category, m.gender, m.sizes, m.notes"
       }, r.score AS myRating
        FROM models m LEFT JOIN ratings r ON r.model_id = m.id AND r.user_id = ?
-       ${full ? "" : "WHERE m.active = 1"}
+       ${full ? "" : `WHERE ${VISIBLE}`}
        ORDER BY m.category, m.gender, m.sku, m.created_at`
     )
     .all(user.id) as { id: string }[];

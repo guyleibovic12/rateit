@@ -3,14 +3,15 @@
 import { useRef, useState } from "react";
 import { Download, FileSpreadsheet, Plus } from "lucide-react";
 import { Choice, Empty, Loading, Modal, Notice, PageTitle, Photo, SearchBox } from "@/components/ui";
-import { api, errorText, many, matches, unique, useLoad } from "@/lib/client";
+import { api, errorText, many, matches, unique, useLoad, useSession } from "@/lib/client";
 import { downloadSheets, FIELDS, guessMapping, itemsFrom, readSheet, type FieldId, type ImportItem, type Mapping } from "@/lib/spreadsheet";
 import type { Model } from "@/lib/types";
 
-type Item = Model & { images: string[]; ratingCount: number };
+type Item = Model & { images: string[]; ratingCount: number; inFilter: number };
 
 export default function ItemsScreen({ initialShow }: { initialShow: string }) {
   const { data, error, reload } = useLoad<{ models: Item[] }>("/api/models?all=1");
+  const { season, reload: reloadSeason } = useSession();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [show, setShow] = useState(initialShow);
@@ -34,14 +35,14 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
     }
   }
   const template = () => downloadSheets("תבנית קטלוג", [{ name: "קטלוג", rows: [
-    ['מק"ט', "פריט מרכז", "דגם-צבע", "טווח מידות לפריט", "תיאור הפריט", "מותג", "משפחה", "מין", "סדרת רשת"],
+    ['מק"ט', "פריט מרכז", "דגם-צבע", "טווח מידות לפריט", "תיאור הפריט", "מותג", "משפחה", "מין", "סדרת רשת", "פרמטר 22"],
   ] }]);
 
   if (!data) return <Loading error={error} />;
   const models = data.models;
   const shown = models.filter((m) =>
     (!category || m.category === category) &&
-    (show === "" || (show === "pairs" && m.active && !m.pairs) || (show === "photo" && m.active && !m.images.length) || (show === "off" && !m.active)) &&
+    (show === "" || (show === "pairs" && m.active && m.inFilter && !m.pairs) || (show === "photo" && m.active && m.inFilter && !m.images.length) || (show === "off" && !m.active) || (show === "filtered" && !m.inFilter)) &&
     matches(query, m.name, m.sku, m.brand, m.category));
 
   return (
@@ -60,26 +61,28 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
         <div className="card"><Empty title="הקטלוג ריק"><p>גררו לכאן כרטיס פריט מ-Priority או רשימת דגמים, בפורמט Excel או CSV.</p></Empty></div>
       ) : (
         <>
+          {season && <AudienceFilter models={models} value={season.param22} onSaved={async () => { await Promise.all([reload(), reloadSeason()]); }} />}
           <div className="flex flex-wrap gap-2">
             <SearchBox value={query} onChange={setQuery} placeholder="חיפוש שם, קוד או מותג" />
             <Choice label="משפחה" all="כל המשפחות" value={category} options={unique(models.map((m) => m.category))} onChange={setCategory} />
-            <Choice label="הצגה" all="כל הדגמים" value={show} onChange={setShow} options={[{ id: "pairs", label: "חסר זוגות בקרטון" }, { id: "photo", label: "בלי תמונה" }, { id: "off", label: "מושבתים" }]} />
+            <Choice label="הצגה" all="כל הדגמים" value={show} onChange={setShow} options={[{ id: "pairs", label: "חסר זוגות בקרטון" }, { id: "photo", label: "בלי תמונה" }, { id: "off", label: "מושבתים" }, ...(season?.param22 ? [{ id: "filtered", label: "לא מוצגים בגלל פרמטר 22" }] : [])]} />
           </div>
           <p className="text-xs text-muted">{shown.length} מתוך {models.length} דגמים</p>
           {shown.length === 0 ? <Empty title="אין דגמים מתאימים" /> : (
             <div className="card overflow-x-auto">
               <table className="table">
-                <thead><tr><th>דגם</th><th>משפחה / מין</th><th>מידות</th><th>זוגות בקרטון</th><th>דירוגים</th><th><span className="sr-only">פעולות</span></th></tr></thead>
+                <thead><tr><th>דגם</th><th>משפחה / מין</th><th>מידות</th><th>זוגות בקרטון</th><th>פרמטר 22</th><th>דירוגים</th><th><span className="sr-only">פעולות</span></th></tr></thead>
                 <tbody>
                   {shown.map((m) => (
-                    <tr key={m.id} className={m.active ? "" : "opacity-55"}>
+                    <tr key={m.id} className={m.active && m.inFilter ? "" : "opacity-55"}>
                       <td><div className="flex items-center gap-3 min-w-52">
                         <Photo file={m.images[0]} alt="" className="w-11 h-11 rounded-lg border border-border shrink-0" />
-                        <div><p className="font-medium">{m.name}</p><p className="text-xs text-muted"><bdi>{m.sku}</bdi>{m.brand && ` · ${m.brand}`}{!m.active && " · מושבת"}</p></div>
+                        <div><p className="font-medium">{m.name}</p><p className="text-xs text-muted"><bdi>{m.sku}</bdi>{m.brand && ` · ${m.brand}`}{!m.active && " · מושבת"}{!m.inFilter && " · לא מוצג"}</p></div>
                       </div></td>
                       <td className="whitespace-nowrap">{[m.category, m.gender].filter(Boolean).join(" / ") || "–"}</td>
                       <td className="whitespace-nowrap"><bdi>{m.sizes || "–"}</bdi></td>
                       <td>{m.pairs ?? <span className="text-danger">חסר</span>}</td>
+                      <td className="whitespace-nowrap">{m.param22 || "–"}</td>
                       <td>{m.ratingCount || "–"}</td>
                       <td><button className="btn btn-sm" onClick={() => setEditing(m)}>עריכה</button></td>
                     </tr>
@@ -92,6 +95,42 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
       )}
       {editing && <ItemForm item={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={reload} />}
     </div>
+  );
+}
+
+/** The one place that limits what everybody sees: only items with this value in parameter 22. */
+function AudienceFilter({ models, value, onSaved }: { models: Item[]; value: string | null; onSaved: () => Promise<void> }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const counts = new Map<string, number>();
+  for (const m of models) if (m.param22) counts.set(m.param22, (counts.get(m.param22) ?? 0) + 1);
+  if (value && !counts.has(value)) counts.set(value, 0);
+  async function save(next: string) {
+    setBusy(true);
+    try {
+      await api("/api/season", "PATCH", { param22: next || null });
+      await onSaved();
+      setError("");
+    } catch (e) {
+      setError(errorText(e));
+    }
+    setBusy(false);
+  }
+  return (
+    <section className="card p-4 space-y-2">
+      <label className="flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="font-semibold">אילו דגמים מוצגים לדירוג ולהזמנה (פרמטר 22)</span>
+        <select className="input !w-auto min-w-52" value={value ?? ""} disabled={busy || !counts.size} onChange={(e) => void save(e.target.value)}>
+          <option value="">כל הדגמים ({models.length})</option>
+          {[...counts].sort((a, b) => b[1] - a[1]).map(([v, n]) => <option key={v} value={v}>רק {v} ({n})</option>)}
+        </select>
+      </label>
+      <p className="text-xs text-muted">
+        {!counts.size ? 'אין עדיין ערכים בפרמטר 22. ייבאו שוב את כרטיס הפריט, ובחרו את העמודה של פרמטר 22.'
+          : value ? "שאר הדגמים נשארים בקטלוג, אבל המשתמשים לא רואים אותם. אפשר לשנות בכל רגע." : "בחרו ערך כדי להציג למשתמשים רק את הדגמים האלה."}
+      </p>
+      {error && <Notice>{error}</Notice>}
+    </section>
   );
 }
 
@@ -136,12 +175,12 @@ function ImportPanel({ sheet, onCancel, onDone }: { sheet: { name: string; rows:
           {missing > 0 && <Notice type="info">חסר מספר זוגות בקרטון: {many(missing, "דגם אחד", "דגמים")}. אפשר לייבא ולדרג, אבל בלי המספר דגם לא ייפתח להזמנה.</Notice>}
           <div className="overflow-auto max-h-96 border border-border rounded-xl">
             <table className="table">
-              <thead className="sticky top-0 bg-surface"><tr><th>קוד</th><th>שם</th><th>משפחה / מין</th><th>מידות</th><th>זוגות בקרטון</th></tr></thead>
+              <thead className="sticky top-0 bg-surface"><tr><th>קוד</th><th>שם</th><th>משפחה / מין</th><th>מידות</th><th>פרמטר 22</th><th>זוגות בקרטון</th></tr></thead>
               <tbody>
                 {sorted.slice(0, 300).map((i) => (
                   <tr key={keyOf(i)}>
                     <td className="whitespace-nowrap"><bdi>{i.code || "–"}</bdi></td><td>{i.name}</td>
-                    <td className="whitespace-nowrap">{[i.category, i.gender].filter(Boolean).join(" / ") || "–"}</td><td><bdi>{i.sizes || "–"}</bdi></td>
+                    <td className="whitespace-nowrap">{[i.category, i.gender].filter(Boolean).join(" / ") || "–"}</td><td><bdi>{i.sizes || "–"}</bdi></td><td>{i.param22 || "–"}</td>
                     <td><input className="input !w-20 !min-h-9 text-center" type="number" min={1} max={10000} aria-label={`זוגות בקרטון ${i.code || i.name}`} value={pairsOf(i) || ""} onChange={(e) => setPairs({ ...pairs, [keyOf(i)]: Math.trunc(Number(e.target.value)) })} /></td>
                   </tr>
                 ))}
@@ -160,12 +199,12 @@ function ImportPanel({ sheet, onCancel, onDone }: { sheet: { name: string; rows:
   );
 }
 
-const TEXT_FIELDS = [["name", "שם הדגם"], ["sku", "קוד דגם-צבע"], ["brand", "מותג"], ["category", "משפחה"], ["gender", "מין"], ["sizes", "טווח מידות"]] as const;
+const TEXT_FIELDS = [["name", "שם הדגם"], ["sku", "קוד דגם-צבע"], ["brand", "מותג"], ["category", "משפחה"], ["gender", "מין"], ["sizes", "טווח מידות"], ["param22", "פרמטר 22"]] as const;
 
 function ItemForm({ item, onClose, onSaved }: { item: Item | null; onClose: () => void; onSaved: () => Promise<void> }) {
   const [v, setV] = useState({
     name: item?.name ?? "", sku: item?.sku ?? "", brand: item?.brand ?? "", category: item?.category ?? "", gender: item?.gender ?? "",
-    sizes: item?.sizes ?? "", notes: item?.notes ?? "", pairs: item?.pairs?.toString() ?? "", active: item ? !!item.active : true,
+    sizes: item?.sizes ?? "", param22: item?.param22 ?? "", notes: item?.notes ?? "", pairs: item?.pairs?.toString() ?? "", active: item ? !!item.active : true,
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

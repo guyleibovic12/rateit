@@ -1,7 +1,7 @@
 import { ApiError, bad, readJson, requireStore, route } from "@/lib/api-utils";
 import { imagesByModel } from "@/lib/catalog";
 import { db } from "@/lib/db";
-import { getSeason, requireOrderingOpen } from "@/lib/season";
+import { getSeason, requireOrderingOpen, VISIBLE } from "@/lib/season";
 import { orderableItems, readChoices } from "@/lib/shop";
 
 /** What can be ordered, plus this store's draft, or its sent order when there is no draft. */
@@ -15,7 +15,7 @@ export const GET = route(async () => {
   const draft = season.orderingOpen ? readChoices("draft_items", store.id) : [];
   const images = imagesByModel();
   const mine = user
-    ? (db.prepare(`SELECT COUNT(*) AS n FROM ratings r JOIN models m ON m.id = r.model_id WHERE r.user_id = ? AND m.active = 1`).get(user.id) as { n: number }).n
+    ? (db.prepare(`SELECT COUNT(*) AS n FROM ratings r JOIN models m ON m.id = r.model_id WHERE r.user_id = ? AND ${VISIBLE}`).get(user.id) as { n: number }).n
     : 0;
   return {
     season,

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { bad, handleApiError, requireUser, route } from "@/lib/api-utils";
 import { db } from "@/lib/db";
-import { requireRatingOpen } from "@/lib/season";
+import { requireRatingOpen, VISIBLE } from "@/lib/season";
 
 /** When each of my ratings was given. The scores themselves come with /api/models. */
 export const GET = route(async () => {
@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
       throw bad("ציון חייב להיות בין 1 ל-4");
     }
 
-    const model = db.prepare(`SELECT id FROM models WHERE id = ? AND active = 1`).get(modelId);
+    const model = db.prepare(`SELECT m.id FROM models m WHERE m.id = ? AND ${VISIBLE}`).get(modelId);
     if (!model) throw bad("דגם לא נמצא");
 
     const existing = db

@@ -29,6 +29,7 @@ export interface Model {
   pairs: number | null;
   series: string | null;
   skus: string | null;
+  param22: string | null;
   active: number;
   created_at: string;
 }
@@ -49,6 +50,8 @@ export interface Season {
   /** Last ordering day (YYYY-MM-DD, Israel time), or null. */
   deadline: string | null;
   rules: ProposalRules;
+  /** Only items with this value in Priority parameter 22 are offered. Null offers all. */
+  param22: string | null;
   orderingOpen: boolean;
 }
 

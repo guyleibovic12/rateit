@@ -26,6 +26,7 @@ export const POST = route(async (req: Request) => {
       sizes: text(it.sizes),
       notes: text(it.notes, 2000),
       series: text(it.series),
+      param22: text(it.param22),
       skus: Array.isArray(it.skus) ? it.skus.map(String).slice(0, 200) : [],
     };
   });

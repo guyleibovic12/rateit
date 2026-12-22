@@ -51,6 +51,8 @@ export default function SeasonPage() {
         : !season.orderingOpen ? <Notice type="info">התאריך האחרון להזמנות עבר, ולכן אי אפשר להזמין. אפשר להאריך אותו בהגדרות.</Notice>
         : <Notice type="success">הדירוג וההזמנות פתוחים.</Notice>}
 
+      {season.param22 && <Notice type="info">מוצגים רק דגמים שפרמטר 22 שלהם הוא {season.param22}. <Link className="underline font-medium" href="/admin/items">שינוי בקטלוג</Link></Notice>}
+
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Stat label="דגמים בקטלוג" value={num(c.items)} sub={`${c.withPhoto} עם תמונה`} />
         <Stat label="דירוגים" value={num(c.ratings)} sub={many(c.raters, "מדרג אחד", "מדרגים")} />

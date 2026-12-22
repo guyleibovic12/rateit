@@ -82,15 +82,15 @@ export const clearFailures = (key: string) =>
 
 /**
  * Adds an identity to this browser's session. Signing in by name keeps the store,
- * and signing in to a store keeps the person. Only the admin sign-in grants admin.
+ * and signing in to a store always comes with a person. Only the admin sign-in grants admin.
  * The token is replaced every time.
  */
-export async function signIn(add: { userId: string; admin?: boolean } | { storeId: string }) {
+export async function signIn(add: { userId: string; admin?: boolean } | { storeId: string; userId: string }) {
   const now = Date.now();
   const current = await getSession();
   const row =
     "storeId" in add
-      ? { user: current?.user?.id ?? null, store: add.storeId, admin: !!current?.admin }
+      ? { user: add.userId, store: add.storeId, admin: !!current?.admin }
       : { user: add.userId, store: add.admin ? null : (current?.store?.id ?? null), admin: !!add.admin };
   await endSession();
 

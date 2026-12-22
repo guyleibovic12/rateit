@@ -14,11 +14,12 @@ export interface ItemInput {
   sizes: string | null;
   notes: string | null;
   series: string | null;
+  param22: string | null;
   pairs: number | null;
   skus: string[];
 }
 
-const FIELDS = ["brand", "category", "gender", "sizes", "notes", "series", "pairs"] as const;
+const FIELDS = ["brand", "category", "gender", "sizes", "notes", "series", "param22", "pairs"] as const;
 
 /**
  * Add new items and update existing ones. An empty cell never erases a stored

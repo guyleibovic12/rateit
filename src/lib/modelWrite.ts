@@ -3,7 +3,7 @@ import { bad } from "./api-utils";
 import { linkUnassignedPhotos } from "./catalog";
 import { db } from "./db";
 
-const TEXT = ["sku", "name", "brand", "category", "gender", "sizes", "notes"] as const;
+const TEXT = ["sku", "name", "brand", "category", "gender", "sizes", "notes", "param22"] as const;
 
 /** Validated column values for whichever fields the request carries. */
 function readFields(body: Record<string, unknown>): Record<string, string | number | null> {

@@ -54,6 +54,7 @@ export interface ImportItem {
   sizes: string;
   notes: string;
   series: string;
+  param22: string;
   pairs: number | null;
   skus: string[];
 }
@@ -73,6 +74,7 @@ export const FIELDS = [
   { id: "gender", label: "מין", names: ["מין", "מגדר", "gender", "מין הפריט"] },
   { id: "sizes", label: "טווח מידות", names: ["טווח מידות לפריט", "טווח מידות", "מידות", "sizes"] },
   { id: "series", label: "סדרת רשת / זוגות בקרטון", names: ["זוגות בקרטון", "כמות בקרטון", "סדרת רשת", "סדרה", "pairs", "carton"] },
+  { id: "param22", label: "פרמטר 22 (קהל)", names: ["תיאור פרמטר 22", "תאור פרמטר 22", "שם פרמטר 22", "ערך פרמטר 22", "פרמטר 22", "פרמטר מספר 22", "parameter 22", "param 22"] },
   { id: "notes", label: "הערות", names: ["הערות", "notes", "תיאור", "תאור", "description"] },
 ] as const;
 export type FieldId = (typeof FIELDS)[number]["id"];
@@ -111,6 +113,7 @@ export function itemsFrom(rows: string[][], map: Mapping): { items: ImportItem[]
   const grouped = map.code >= 0;
   const items = new Map<string, ImportItem>();
   const conflicts = new Set<string>();
+  const mixed = new Set<string>(); // sizes that disagree on parameter 22
   let parents = 0;
   let skipped = 0;
 
@@ -141,6 +144,7 @@ export function itemsFrom(rows: string[][], map: Mapping): { items: ImportItem[]
       sizes: get("sizes"),
       notes: get("notes"),
       series: get("series"),
+      param22: get("param22"),
       pairs: pairsFrom(get("series")),
       skus: grouped && sku ? [sku] : [],
     };
@@ -152,6 +156,8 @@ export function itemsFrom(rows: string[][], map: Mapping): { items: ImportItem[]
     }
     if (item.skus[0] && !seen.skus.includes(item.skus[0])) seen.skus.push(item.skus[0]);
     if (seen.name === seen.code) seen.name = item.name;
+    if (!seen.param22) seen.param22 = item.param22;
+    else if (item.param22 && item.param22 !== seen.param22) mixed.add(key);
     if (seen.pairs !== item.pairs || seen.category !== item.category || seen.gender !== item.gender) {
       conflicts.add(key);
     }
@@ -161,6 +167,7 @@ export function itemsFrom(rows: string[][], map: Mapping): { items: ImportItem[]
   const warnings: string[] = [];
   if (parents) warnings.push(`שורות של פריטי מרכז שדולגו: ${parents}`);
   if (skipped) warnings.push(`שורות חסרות או שורות סיכום שדולגו: ${skipped}`);
+  if (mixed.size) warnings.push(`פרמטר 22 שונה בין המידות, נלקח הערך הראשון: ${[...mixed].slice(0, 5).join(", ")}${mixed.size > 5 ? ` ועוד ${mixed.size - 5}` : ""}`);
   if (conflicts.size) {
     warnings.push(`נתונים לא אחידים בין המידות, יש לקבוע זוגות בקרטון: ${[...conflicts].slice(0, 5).join(", ")}${conflicts.size > 5 ? ` ועוד ${conflicts.size - 5}` : ""}`);
   }

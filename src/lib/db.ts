@@ -134,6 +134,7 @@ function init(): Database.Database {
     pairs: "INTEGER", // pairs per carton; required before a model can be ordered
     series: "TEXT",
     skus: "TEXT", // JSON array of size-level SKUs
+    param22: "TEXT", // Priority parameter 22, the audience ("חרדי")
   });
   addColumns("sessions", { is_admin: "INTEGER NOT NULL DEFAULT 0", store_until: "INTEGER" });
   // What was suggested, and why, stays next to what was finally ordered.
