@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { tmpUploadsDir } from "@/lib/db";
-import { requireAdmin, handleApiError } from "@/lib/api-utils";
+import { requireAdmin, bad, handleApiError } from "@/lib/api-utils";
 import { ingestUpload } from "@/lib/imageIngest";
 
 // An uploadId comes from the client (crypto.randomUUID()) and is used only
@@ -22,12 +22,12 @@ export async function POST(req: NextRequest) {
     const modelId = typeof explicitModelId === "string" && explicitModelId ? explicitModelId : null;
     const chunk = formData.get("chunk");
 
-    if (!SAFE_ID.test(uploadId)) throw new Error("uploadId לא תקין");
-    if (!originalName) throw new Error("חובה לציין שם קובץ");
+    if (!SAFE_ID.test(uploadId)) throw bad("uploadId לא תקין");
+    if (!originalName) throw bad("חובה לציין שם קובץ");
     if (!Number.isInteger(chunkIndex) || !Number.isInteger(totalChunks) || totalChunks < 1) {
-      throw new Error("פרמטרים לא תקינים");
+      throw bad("פרמטרים לא תקינים");
     }
-    if (!(chunk instanceof File)) throw new Error("חסר נתח קובץ");
+    if (!(chunk instanceof File)) throw bad("חסר נתח קובץ");
 
     const tmpPath = path.join(tmpUploadsDir, uploadId);
     const buffer = Buffer.from(await chunk.arrayBuffer());

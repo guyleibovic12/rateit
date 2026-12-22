@@ -17,7 +17,9 @@ services:
       - PORT=3000
       - DATA_DIR=/app/data
       # comma-separated usernames that get admin access automatically
-      - ADMIN_USERNAMES=arik_admin
+      - ADMIN_USERNAMES=${ADMIN_USERNAMES:-arik_admin}
+      # the code admins type next to their name — admin sign-in is blocked until it is set in .env
+      - ADMIN_CODE=${ADMIN_CODE:-}
 
   # OPTIONAL alternative to the native cloudflared systemd service set up by
   # scripts/deploy-proxmox.sh. Only needed if you'd rather run the tunnel as a

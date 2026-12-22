@@ -1,7 +1,4 @@
-import { NextResponse } from "next/server";
-import { clearSessionCookie } from "@/lib/auth";
+import { route } from "@/lib/api-utils";
+import { endSession } from "@/lib/auth";
 
-export async function POST() {
-  await clearSessionCookie();
-  return NextResponse.json({ ok: true });
-}
+export const POST = route(async () => endSession());

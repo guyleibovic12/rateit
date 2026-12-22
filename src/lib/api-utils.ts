@@ -1,19 +1,25 @@
 import { NextResponse } from "next/server";
-import { getCurrentUser } from "./auth";
-import type { User } from "./types";
+import { getSession } from "./auth";
+import type { Store, User } from "./types";
 
 export class ApiError extends Error {
-  status: number;
-  constructor(status: number, message: string) {
+  constructor(
+    public status: number,
+    message: string,
+    public extra?: Record<string, unknown>
+  ) {
     super(message);
-    this.status = status;
   }
 }
 
+export const bad = (message: string) => new ApiError(400, message);
+
+/** Team member: a rater or an admin. */
 export async function requireUser(): Promise<User> {
-  const user = await getCurrentUser();
-  if (!user) throw new ApiError(401, "לא מחובר");
-  return user;
+  const s = await getSession();
+  if (!s) throw new ApiError(401, "יש להתחבר מחדש");
+  if (!s.user) throw new ApiError(403, "אין הרשאה");
+  return s.user;
 }
 
 export async function requireAdmin(): Promise<User> {
@@ -22,9 +28,34 @@ export async function requireAdmin(): Promise<User> {
   return user;
 }
 
+export async function requireStore(): Promise<Store> {
+  const s = await getSession();
+  if (!s) throw new ApiError(401, "יש להתחבר מחדש");
+  if (!s.store) throw new ApiError(403, "אין הרשאה");
+  return s.store;
+}
+
+export async function readJson<T = Record<string, unknown>>(req: Request): Promise<T> {
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") throw bad("בקשה לא תקינה");
+  return body as T;
+}
+
+/** Wraps a route handler so every thrown error becomes a JSON response. */
+export function route<A extends unknown[]>(fn: (...args: A) => Promise<unknown>) {
+  return async (...args: A): Promise<Response> => {
+    try {
+      const out = await fn(...args);
+      return out instanceof Response ? out : NextResponse.json(out ?? { ok: true });
+    } catch (err) {
+      return handleApiError(err);
+    }
+  };
+}
+
 export function handleApiError(err: unknown) {
   if (err instanceof ApiError) {
-    return NextResponse.json({ error: err.message }, { status: err.status });
+    return NextResponse.json({ error: err.message, ...err.extra }, { status: err.status });
   }
   console.error(err);
   return NextResponse.json({ error: "שגיאת שרת" }, { status: 500 });

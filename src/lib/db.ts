@@ -74,9 +74,25 @@ function init(): Database.Database {
     CREATE INDEX IF NOT EXISTS idx_ratings_user ON ratings(user_id);
     CREATE INDEX IF NOT EXISTS idx_ratings_model ON ratings(model_id);
 
-    -- ── Franchise ordering (merged from papaya-franchise-orders-2027) ──
-    -- A model is orderable when it has pairs set (see catalog query in api/order).
-    -- sku holds the papaya model-color code (e.g. 123456-001).
+    -- One session table for every role. Only a hash of the token is stored.
+    CREATE TABLE IF NOT EXISTS sessions (
+      token_hash TEXT PRIMARY KEY,
+      user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+      store_id TEXT REFERENCES stores(id) ON DELETE CASCADE,
+      expires INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      key TEXT PRIMARY KEY,
+      count INTEGER NOT NULL,
+      until INTEGER NOT NULL
+    );
+
+    -- Season settings: name, stage, deadline, cartons per level.
+    CREATE TABLE IF NOT EXISTS settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
 
     CREATE TABLE IF NOT EXISTS stores (
       id TEXT PRIMARY KEY,
@@ -86,57 +102,39 @@ function init(): Database.Database {
       active INTEGER NOT NULL DEFAULT 1
     );
 
-    CREATE TABLE IF NOT EXISTS store_sessions (
-      token TEXT PRIMARY KEY,
+    -- What a store is working on now. Cartons = 0 means "decided not to order".
+    CREATE TABLE IF NOT EXISTS draft_items (
       store_id TEXT NOT NULL REFERENCES stores(id) ON DELETE CASCADE,
-      expires INTEGER NOT NULL
+      model_id TEXT NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+      cartons INTEGER NOT NULL,
+      PRIMARY KEY (store_id, model_id)
     );
 
-    CREATE TABLE IF NOT EXISTS orders (
-      store_id TEXT PRIMARY KEY REFERENCES stores(id) ON DELETE CASCADE,
-      store_name TEXT NOT NULL,
-      lines TEXT NOT NULL,
-      updated INTEGER NOT NULL
+    -- What a store has actually submitted. Pairs per carton are frozen at submission.
+    CREATE TABLE IF NOT EXISTS store_orders (
+      store_id TEXT PRIMARY KEY REFERENCES stores(id) ON DELETE RESTRICT,
+      submitted_at INTEGER NOT NULL
     );
-
-    CREATE TABLE IF NOT EXISTS drafts (
-      store_id TEXT PRIMARY KEY REFERENCES stores(id) ON DELETE CASCADE,
-      choices TEXT NOT NULL,
-      updated INTEGER NOT NULL
+    CREATE TABLE IF NOT EXISTS order_items (
+      store_id TEXT NOT NULL REFERENCES store_orders(store_id) ON DELETE CASCADE,
+      model_id TEXT NOT NULL REFERENCES models(id) ON DELETE RESTRICT,
+      cartons INTEGER NOT NULL,
+      pairs INTEGER NOT NULL,
+      PRIMARY KEY (store_id, model_id)
     );
-
-    CREATE TABLE IF NOT EXISTS login_attempts (
-      key TEXT PRIMARY KEY,
-      count INTEGER NOT NULL,
-      until INTEGER NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS upload_sessions (
-      id TEXT PRIMARY KEY,
-      target TEXT NOT NULL,
-      name TEXT NOT NULL,
-      size INTEGER NOT NULL,
-      kind TEXT NOT NULL,
-      created INTEGER NOT NULL
-    );
+    CREATE INDEX IF NOT EXISTS idx_order_items_model ON order_items(model_id);
   `);
 
-  // Columns added when the order catalog and photo matching were merged into
-  // the rating catalog. ALTER is only run when the column is missing.
+  // Columns added to databases created before rating and ordering became one flow.
   addColumns("models", {
-    description: "TEXT",
-    family: "TEXT",
     gender: "TEXT",
     sizes: "TEXT",
-    pairs: "INTEGER",
+    pairs: "INTEGER", // pairs per carton; required before a model can be ordered
     series: "TEXT",
-    skus: "TEXT",
+    skus: "TEXT", // JSON array of size-level SKUs
+    decision_level: "INTEGER", // buyer's decision on the 1-4 scale, NULL = undecided
+    rec_cartons: "INTEGER", // recommended cartons per store
   });
-  addColumns("images", {
-    code: "TEXT",
-    updated: "INTEGER",
-  });
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_images_code ON images(code) WHERE code IS NOT NULL;`);
 
   function addColumns(table: string, columns: Record<string, string>) {
     const existing = new Set(

@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { uploadsDir } from "@/lib/db";
-import { requireUser, handleApiError } from "@/lib/api-utils";
+import { ApiError, handleApiError } from "@/lib/api-utils";
+import { getSession } from "@/lib/auth";
 
 const MIME: Record<string, string> = {
   jpg: "image/jpeg",
@@ -10,6 +11,8 @@ const MIME: Record<string, string> = {
   png: "image/png",
   webp: "image/webp",
   gif: "image/gif",
+  avif: "image/avif",
+  bmp: "image/bmp",
 };
 
 export async function GET(
@@ -17,7 +20,8 @@ export async function GET(
   { params }: { params: Promise<{ filename: string }> }
 ) {
   try {
-    await requireUser();
+    // Raters, admins and stores all see the same photos.
+    if (!(await getSession())) throw new ApiError(401, "יש להתחבר מחדש");
     const { filename } = await params;
 
     if (filename.includes("..") || filename.includes("/")) {
@@ -31,7 +35,8 @@ export async function GET(
     return new NextResponse(buffer, {
       headers: {
         "Content-Type": MIME[ext] || "application/octet-stream",
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, max-age=31536000, immutable",
       },
     });
   } catch (err) {

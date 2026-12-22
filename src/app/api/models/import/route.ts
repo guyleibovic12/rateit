@@ -1,104 +1,33 @@
-import { NextRequest, NextResponse } from "next/server";
-import { randomUUID } from "node:crypto";
-import Papa from "papaparse";
-import * as XLSX from "xlsx";
-import { db } from "@/lib/db";
-import { requireAdmin, handleApiError } from "@/lib/api-utils";
+import { bad, readJson, requireAdmin, route } from "@/lib/api-utils";
+import { importItems, type ItemInput } from "@/lib/catalog";
 
-interface ImportRow {
-  sku?: string;
-  name?: string;
-  brand?: string;
-  category?: string;
-  notes?: string;
-}
+const text = (v: unknown, max = 300) => String(v ?? "").trim().slice(0, max) || null;
 
-function normalizeKey(key: string): string {
-  return key.trim().toLowerCase();
-}
-
-function pick(row: Record<string, unknown>, keys: string[]): string | undefined {
-  for (const [k, v] of Object.entries(row)) {
-    if (keys.includes(normalizeKey(k)) && v !== undefined && v !== null) {
-      return String(v).trim();
-    }
-  }
-  return undefined;
-}
-
-function toImportRows(raw: Record<string, unknown>[]): ImportRow[] {
-  return raw.map((row) => ({
-    sku: pick(row, ["sku", "מקט", "קוד", "code"]),
-    name: pick(row, ["name", "שם", "דגם", "model", "שם דגם"]),
-    brand: pick(row, ["brand", "מותג", "חברה"]),
-    category: pick(row, ["category", "קטגוריה", "סוג"]),
-    notes: pick(row, ["notes", "הערות", "תיאור", "description"]),
-  }));
-}
-
-export async function POST(req: NextRequest) {
-  try {
-    await requireAdmin();
-
-    const formData = await req.formData();
-    const file = formData.get("file") as File | null;
-    if (!file) throw new Error("לא נבחר קובץ");
-
-    const buffer = Buffer.from(await file.arrayBuffer());
-    const filename = file.name.toLowerCase();
-
-    let rawRows: Record<string, unknown>[] = [];
-
-    if (filename.endsWith(".csv")) {
-      const text = buffer.toString("utf-8");
-      const parsed = Papa.parse<Record<string, unknown>>(text, {
-        header: true,
-        skipEmptyLines: true,
-      });
-      rawRows = parsed.data;
-    } else {
-      const workbook = XLSX.read(buffer, { type: "buffer" });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      rawRows = XLSX.utils.sheet_to_json(sheet, { defval: "" });
-    }
-
-    const rows = toImportRows(rawRows).filter((r) => r.name);
-
-    let created = 0;
-    let updated = 0;
-
-    const findBySku = db.prepare(`SELECT id FROM models WHERE sku = ? AND sku IS NOT NULL AND sku != ''`);
-    const findByName = db.prepare(`SELECT id FROM models WHERE name = ? AND (sku IS NULL OR sku = '')`);
-    const insert = db.prepare(
-      `INSERT INTO models (id, sku, name, brand, category, notes) VALUES (?, ?, ?, ?, ?, ?)`
-    );
-    const update = db.prepare(
-      `UPDATE models SET name = ?, brand = ?, category = ?, notes = ? WHERE id = ?`
-    );
-
-    const tx = db.transaction((items: ImportRow[]) => {
-      for (const row of items) {
-        const name = row.name!.trim();
-        const sku = row.sku?.trim() || null;
-
-        const existing = sku
-          ? (findBySku.get(sku) as { id: string } | undefined)
-          : (findByName.get(name) as { id: string } | undefined);
-
-        if (existing) {
-          update.run(name, row.brand || null, row.category || null, row.notes || null, existing.id);
-          updated++;
-        } else {
-          insert.run(randomUUID(), sku, name, row.brand || null, row.category || null, row.notes || null);
-          created++;
-        }
-      }
-    });
-
-    tx(rows);
-
-    return NextResponse.json({ created, updated, total: rows.length });
-  } catch (err) {
-    return handleApiError(err);
-  }
-}
+/** Items already parsed and previewed in the browser (see lib/catalogImport). */
+export const POST = route(async (req: Request) => {
+  await requireAdmin();
+  const { items } = await readJson<{ items?: Record<string, unknown>[] }>(req);
+  if (!Array.isArray(items) || !items.length || items.length > 5000)
+    throw bad("יש לשלוח בין 1 ל-5,000 דגמים");
+  const clean = items.map((it): ItemInput => {
+    const code = text(it.code, 100);
+    const name = text(it.name);
+    if (!code && !name) throw bad("לכל שורה חייב להיות קוד או שם");
+    const pairs = it.pairs ? Number(it.pairs) : null;
+    if (pairs !== null && (!Number.isInteger(pairs) || pairs < 1 || pairs > 10000))
+      throw bad(`זוגות בקרטון לא תקין עבור ${code || name}`);
+    return {
+      code,
+      name,
+      pairs,
+      brand: text(it.brand),
+      category: text(it.category),
+      gender: text(it.gender),
+      sizes: text(it.sizes),
+      notes: text(it.notes, 2000),
+      series: text(it.series),
+      skus: Array.isArray(it.skus) ? it.skus.map(String).slice(0, 200) : [],
+    };
+  });
+  return importItems(clean);
+});

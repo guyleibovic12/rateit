@@ -3,38 +3,39 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import AdmZip from "adm-zip";
 import { db, uploadsDir } from "./db";
-import { slugFilename } from "./api-utils";
-import type { Model } from "./types";
+import { bad, slugFilename } from "./api-utils";
+import { allModelRefs, buildPhotoMatcher } from "./catalog";
 
-const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif"]);
+const ALLOWED_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp", "gif", "avif", "bmp"]);
 const MAX_IMAGE_SIZE = 15 * 1024 * 1024;
 
-export function isZipName(name: string): boolean {
-  return name.toLowerCase().endsWith(".zip");
-}
+const isZipName = (name: string) => name.toLowerCase().endsWith(".zip");
 
 export interface IngestResult {
   assigned: number;
   unassigned: number;
   skipped: number;
-  total: number;
 }
 
 /**
- * Ingests one uploaded "thing" — either a single image buffer, or a zip
- * buffer whose image entries are each matched/saved individually.
+ * Takes one uploaded file, a photo or a ZIP of photos, and links every photo to
+ * its item by file name (or to `modelId` when given). Uploading a file with the
+ * same name again replaces the earlier photo.
  */
-export async function ingestUpload(originalName: string, buffer: Buffer, modelId: string | null): Promise<IngestResult> {
-  const models = db.prepare(`SELECT * FROM models`).all() as Model[];
+export async function ingestUpload(
+  originalName: string,
+  buffer: Buffer,
+  modelId: string | null
+): Promise<IngestResult> {
+  const match = buildPhotoMatcher(allModelRefs());
   const insert = db.prepare(
-    `INSERT INTO images (id, model_id, original_name, filename, sort_order) VALUES (?, ?, ?, ?, ?)`
+    `INSERT INTO images (id, model_id, original_name, filename) VALUES (?, ?, ?, ?)`
   );
-
-  const result: IngestResult = { assigned: 0, unassigned: 0, skipped: 0, total: 0 };
-
-  function normalize(s: string): string {
-    return s.trim().toLowerCase().replace(/[\s_-]+/g, " ");
-  }
+  const previous = db.prepare(
+    `SELECT id, filename FROM images WHERE original_name = ? AND model_id IS ?`
+  );
+  const replace = db.prepare(`UPDATE images SET filename = ? WHERE id = ?`);
+  const result: IngestResult = { assigned: 0, unassigned: 0, skipped: 0 };
 
   async function processImage(name: string, data: Buffer) {
     const ext = name.split(".").pop()?.toLowerCase() || "";
@@ -42,52 +43,43 @@ export async function ingestUpload(originalName: string, buffer: Buffer, modelId
       result.skipped++;
       return;
     }
+    const filename = slugFilename(name);
+    await fs.writeFile(path.join(uploadsDir, filename), data);
 
-    const storedName = slugFilename(name);
-    await fs.writeFile(path.join(uploadsDir, storedName), data);
-
-    let targetModel = modelId;
-    if (!targetModel) {
-      const baseName = normalize(name.replace(/\.[^.]+$/, ""));
-      const match = models.find(
-        (m) =>
-          (m.sku && normalize(m.sku) === baseName) ||
-          normalize(m.name) === baseName ||
-          (m.sku && baseName.includes(normalize(m.sku))) ||
-          baseName.includes(normalize(m.name))
-      );
-      targetModel = match ? match.id : null;
+    const target = modelId ?? match(name);
+    const old = previous.get(name, target) as { id: string; filename: string } | undefined;
+    if (old) {
+      replace.run(filename, old.id);
+      await fs.unlink(path.join(uploadsDir, old.filename)).catch(() => {});
+    } else {
+      insert.run(randomUUID(), target, name, filename);
     }
-
-    insert.run(randomUUID(), targetModel, name, storedName, 0);
-    if (targetModel) result.assigned++;
+    if (target) result.assigned++;
     else result.unassigned++;
   }
 
-  if (isZipName(originalName)) {
-    const zip = new AdmZip(buffer);
-    const entries = zip.getEntries();
-
-    for (const entry of entries) {
-      if (entry.isDirectory) continue;
-      const entryName = path.basename(entry.entryName);
-      if (entryName.startsWith(".") || /^thumbs\.db$/i.test(entryName)) continue;
-      result.total++;
-      await processImage(entryName, entry.getData());
-    }
-  } else {
-    result.total++;
+  if (!isZipName(originalName)) {
     await processImage(originalName, buffer);
+    return result;
   }
 
+  let entries: AdmZip.IZipEntry[];
+  try {
+    entries = new AdmZip(buffer).getEntries();
+  } catch {
+    throw bad("קובץ ה-ZIP פגום או לא נתמך");
+  }
+  for (const entry of entries) {
+    const name = path.basename(entry.entryName);
+    if (entry.isDirectory || entry.entryName.includes("__MACOSX")) continue;
+    if (name.startsWith(".") || /^thumbs\.db$/i.test(name)) continue;
+    await processImage(name, entry.getData());
+  }
   return result;
 }
 
-export function mergeIngestResults(a: IngestResult, b: IngestResult): IngestResult {
-  return {
-    assigned: a.assigned + b.assigned,
-    unassigned: a.unassigned + b.unassigned,
-    skipped: a.skipped + b.skipped,
-    total: a.total + b.total,
-  };
-}
+export const mergeIngestResults = (a: IngestResult, b: IngestResult): IngestResult => ({
+  assigned: a.assigned + b.assigned,
+  unassigned: a.unassigned + b.unassigned,
+  skipped: a.skipped + b.skipped,
+});

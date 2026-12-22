@@ -1,60 +1,25 @@
-import { NextRequest, NextResponse } from "next/server";
-import { db, uploadsDir } from "@/lib/db";
-import { requireAdmin, handleApiError } from "@/lib/api-utils";
-import type { ModelImage } from "@/lib/types";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { bad, readJson, requireAdmin, route } from "@/lib/api-utils";
+import { db, uploadsDir } from "@/lib/db";
+import { updateModel } from "@/lib/modelWrite";
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    await requireAdmin();
-    const { id } = await params;
-    const body = await req.json();
+type Ctx = { params: Promise<{ id: string }> };
 
-    const existing = db.prepare(`SELECT * FROM models WHERE id = ?`).get(id);
-    if (!existing) throw new Error("דגם לא נמצא");
+export const PATCH = route(async (req: Request, { params }: Ctx) => {
+  await requireAdmin();
+  updateModel((await params).id, await readJson(req));
+});
 
-    db.prepare(
-      `UPDATE models SET name = ?, sku = ?, brand = ?, category = ?, notes = ?, active = ? WHERE id = ?`
-    ).run(
-      body.name !== undefined ? String(body.name).trim() : (existing as { name: string }).name,
-      body.sku !== undefined ? String(body.sku || "").trim() || null : (existing as { sku: string | null }).sku,
-      body.brand !== undefined ? String(body.brand || "").trim() || null : (existing as { brand: string | null }).brand,
-      body.category !== undefined ? String(body.category || "").trim() || null : (existing as { category: string | null }).category,
-      body.notes !== undefined ? String(body.notes || "").trim() || null : (existing as { notes: string | null }).notes,
-      body.active !== undefined ? (body.active ? 1 : 0) : (existing as { active: number }).active,
-      id
-    );
-
-    const model = db.prepare(`SELECT * FROM models WHERE id = ?`).get(id);
-    return NextResponse.json({ model });
-  } catch (err) {
-    return handleApiError(err);
-  }
-}
-
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    await requireAdmin();
-    const { id } = await params;
-
-    const images = db
-      .prepare(`SELECT * FROM images WHERE model_id = ?`)
-      .all(id) as ModelImage[];
-
-    for (const img of images) {
-      await fs.unlink(path.join(uploadsDir, img.filename)).catch(() => {});
-    }
-
+export const DELETE = route(async (_req: Request, { params }: Ctx) => {
+  await requireAdmin();
+  const { id } = await params;
+  if (db.prepare(`SELECT 1 FROM order_items WHERE model_id = ? AND cartons > 0`).get(id))
+    throw bad("הדגם כבר הוזמן על ידי חנות. אפשר להשבית אותו במקום למחוק.");
+  const files = db.prepare(`SELECT filename FROM images WHERE model_id = ?`).all(id) as { filename: string }[];
+  db.transaction(() => {
+    db.prepare(`DELETE FROM order_items WHERE model_id = ?`).run(id);
     db.prepare(`DELETE FROM models WHERE id = ?`).run(id);
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    return handleApiError(err);
-  }
-}
+  })();
+  for (const f of files) await fs.unlink(path.join(uploadsDir, f.filename)).catch(() => {});
+});

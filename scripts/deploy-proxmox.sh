@@ -102,7 +102,13 @@ if [ ! -f .env ]; then
   sed -i "s/^NEXT_PUBLIC_GA_MEASUREMENT_ID=.*/NEXT_PUBLIC_GA_MEASUREMENT_ID=${GA_MEASUREMENT_ID_DEFAULT}/" .env
   echo "Created .env from .env.example (ADMIN_USERNAMES=${ADMIN_USERNAMES_DEFAULT}). Edit it if you want different admins."
 else
-  echo ".env already exists, leaving it as-is."
+  echo ".env already exists, keeping it."
+fi
+if ! grep -q "^ADMIN_CODE=." .env; then
+  ADMIN_CODE_NEW="$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n')"
+  sed -i "/^ADMIN_CODE=/d" .env
+  printf '\nADMIN_CODE=%s\n' "$ADMIN_CODE_NEW" >> .env
+  echo "Generated the admin sign-in code: ${ADMIN_CODE_NEW} (saved in .env, change it there)"
 fi
 
 log "Building and starting the app (docker compose)"
