@@ -117,6 +117,7 @@ docker compose up -d --build rateit
 log "Done"
 echo "App container is up on 127.0.0.1:${APP_PORT}."
 echo "Public URL (once DNS propagates, usually under a minute): https://${HOSTNAME_FQDN}"
+echo "Admin screens: https://${HOSTNAME_FQDN}/admin"
 echo ""
 echo "Check status with:"
 echo "  systemctl status cloudflared"

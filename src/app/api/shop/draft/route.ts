@@ -1,0 +1,31 @@
+import { ApiError, bad, readJson, requireStore, route } from "@/lib/api-utils";
+import { db } from "@/lib/db";
+import { proposeOrder } from "@/lib/proposal";
+import { getSeason, requireOrderingOpen } from "@/lib/season";
+import { orderableItems } from "@/lib/shop";
+
+/** Build the store's draft from the signed-in person's own ratings. */
+export const POST = route(async (req: Request) => {
+  const { store, user } = await requireStore();
+  requireOrderingOpen();
+  if (!user) throw bad("כדי להכין טיוטה צריך להיכנס עם השם שדירג");
+  const { replace } = await readJson<{ replace?: boolean }>(req);
+  const has = (table: string) => !!db.prepare(`SELECT 1 FROM ${table} WHERE store_id = ? LIMIT 1`).get(store.id);
+  // A colleague may already be working on this store's order.
+  if (!replace && (has("draft_items") || has("store_orders")))
+    throw new ApiError(409, "לסניף כבר יש הזמנה או טיוטה", { exists: true });
+
+  const rated = db
+    .prepare(`SELECT r.model_id AS id, r.score FROM ratings r JOIN models m ON m.id = r.model_id WHERE r.user_id = ? AND m.active = 1`)
+    .all(user.id) as { id: string; score: number }[];
+  if (!rated.length) throw bad("עדיין לא דירגת אף דגם");
+  const proposal = proposeOrder(orderableItems(), new Map(rated.map((r) => [r.id, r.score])), getSeason().rules);
+  const add = db.prepare(
+    `INSERT INTO draft_items (store_id, model_id, cartons, score, suggested, reason) VALUES (?, ?, ?, ?, ?, ?)`
+  );
+  db.transaction(() => {
+    db.prepare(`DELETE FROM draft_items WHERE store_id = ?`).run(store.id);
+    for (const [id, s] of proposal) add.run(store.id, id, s.cartons, s.score, s.cartons, s.reason);
+  })();
+  return { suggested: proposal.size, unavailable: rated.length - proposal.size };
+});

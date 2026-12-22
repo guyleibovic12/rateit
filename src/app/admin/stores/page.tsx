@@ -13,18 +13,18 @@ export default function StoresPage() {
   if (!data) return <Loading error={error} />;
   return (
     <>
-      <PageTitle title="חנויות" sub="כל זכיין נכנס עם שם החנות והקוד שקבעתם לו.">
-        <button className="btn btn-primary" onClick={() => setEditing("new")}><Plus size={17} /> הוספת חנות</button>
+      <PageTitle title="סניפים" sub="כדי להזמין בוחרים סניף ומקלידים את הקוד שקבעתם לו.">
+        <button className="btn btn-primary" onClick={() => setEditing("new")}><Plus size={17} /> הוספת סניף</button>
       </PageTitle>
       {error && <Notice>{error}</Notice>}
       <div className="card overflow-x-auto">
-        {data.stores.length === 0 ? <Empty title="עדיין אין חנויות" /> : (
+        {data.stores.length === 0 ? <Empty title="עדיין אין סניפים" /> : (
           <table className="table">
-            <thead><tr><th>חנות</th><th>מצב</th><th>הזמנה</th><th><span className="sr-only">פעולות</span></th></tr></thead>
+            <thead><tr><th>סניף</th><th>מצב</th><th>הזמנה</th><th><span className="sr-only">פעולות</span></th></tr></thead>
             <tbody>
               {data.stores.map((s) => (
                 <tr key={s.id} className={s.active ? "" : "opacity-55"}>
-                  <td className="font-medium">{s.name}</td><td>{s.active ? "פעילה" : "מושבתת"}</td>
+                  <td className="font-medium">{s.name}</td><td>{s.active ? "פעיל" : "מושבת"}</td>
                   <td className="text-muted">{s.submittedAt ? `נשלחה ${fmtDateTime(s.submittedAt)}` : "לא נשלחה"}</td>
                   <td className="text-left"><button className="btn btn-sm" onClick={() => setEditing(s)}>עריכה וקוד</button></td>
                 </tr>
@@ -54,12 +54,12 @@ function StoreForm({ store, onClose, onSaved }: { store: StoreRow | null; onClos
     }
   }
   return (
-    <Modal title={store ? `עריכת ${store.name}` : "חנות חדשה"} onClose={onClose}>
+    <Modal title={store ? `עריכת ${store.name}` : "סניף חדש"} onClose={onClose}>
       <form className="space-y-4" onSubmit={save}>
-        <label className="label"><span>שם החנות</span><input className="input" required maxLength={150} value={name} onChange={(e) => setName(e.target.value)} placeholder="פפאיה רחובות" /></label>
+        <label className="label"><span>שם הסניף</span><input className="input" required maxLength={150} value={name} onChange={(e) => setName(e.target.value)} placeholder="פפאיה רחובות" /></label>
         <label className="label"><span>{store ? "קוד חדש (ריק = בלי שינוי)" : "קוד כניסה, לפחות 4 תווים"}</span><input className="input" autoComplete="off" required={!store} minLength={4} maxLength={100} value={code} onChange={(e) => setCode(e.target.value)} /></label>
         <p className="text-xs text-muted">העתיקו את הקוד עכשיו כדי למסור לזכיין. אחרי השמירה אי אפשר לראות אותו, רק להחליף.</p>
-        {store && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> חנות פעילה</label>}
+        {store && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> סניף פעיל</label>}
         {error && <Notice>{error}</Notice>}
         <button className="btn btn-primary w-full">שמירה</button>
       </form>

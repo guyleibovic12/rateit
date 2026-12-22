@@ -79,7 +79,9 @@ function init(): Database.Database {
       token_hash TEXT PRIMARY KEY,
       user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
       store_id TEXT REFERENCES stores(id) ON DELETE CASCADE,
-      expires INTEGER NOT NULL
+      expires INTEGER NOT NULL,
+      is_admin INTEGER NOT NULL DEFAULT 0,
+      store_until INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS login_attempts (
@@ -88,7 +90,7 @@ function init(): Database.Database {
       until INTEGER NOT NULL
     );
 
-    -- Season settings: name, stage, deadline, cartons per level.
+    -- Season settings: name, open, deadline, draft rules.
     CREATE TABLE IF NOT EXISTS settings (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -132,9 +134,13 @@ function init(): Database.Database {
     pairs: "INTEGER", // pairs per carton; required before a model can be ordered
     series: "TEXT",
     skus: "TEXT", // JSON array of size-level SKUs
-    decision_level: "INTEGER", // buyer's decision on the 1-4 scale, NULL = undecided
-    rec_cartons: "INTEGER", // recommended cartons per store
   });
+  addColumns("sessions", { is_admin: "INTEGER NOT NULL DEFAULT 0", store_until: "INTEGER" });
+  // What was suggested, and why, stays next to what was finally ordered.
+  const suggestion = { score: "INTEGER", suggested: "INTEGER", reason: "TEXT" };
+  addColumns("draft_items", suggestion);
+  addColumns("order_items", suggestion);
+  addColumns("store_orders", { by_name: "TEXT" });
 
   function addColumns(table: string, columns: Record<string, string>) {
     const existing = new Set(

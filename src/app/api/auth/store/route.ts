@@ -3,8 +3,9 @@ import {
   attemptKey,
   clearFailures,
   isLocked,
+  leaveStore,
   recordFailure,
-  startSession,
+  signIn,
   verifyCode,
 } from "@/lib/auth";
 import { db } from "@/lib/db";
@@ -14,7 +15,7 @@ export const GET = route(async () => ({
   stores: db.prepare(`SELECT id, name FROM stores WHERE active = 1 ORDER BY name`).all(),
 }));
 
-/** Store sign-in with the code the admin set for it. */
+/** Choose the store to order for, with the code the manager set for it. */
 export const POST = route(async (req: Request) => {
   const { storeId, code } = await readJson<{ storeId?: unknown; code?: unknown }>(req);
   if (typeof storeId !== "string" || typeof code !== "string" || code.length > 100)
@@ -30,6 +31,8 @@ export const POST = route(async (req: Request) => {
     throw new ApiError(401, "קוד הכניסה שגוי");
   }
   clearFailures(key);
-  await startSession({ storeId: store.id });
-  return { role: "store" };
+  await signIn({ storeId: store.id });
 });
+
+/** Change store. */
+export const DELETE = route(leaveStore);

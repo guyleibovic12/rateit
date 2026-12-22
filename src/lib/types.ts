@@ -1,12 +1,9 @@
-import type { CartonsByLevel, Level } from "./levels";
-
-export type Role = "admin" | "rater" | "store";
+import type { ProposalRules } from "./proposal";
 
 export interface User {
   id: string;
   name: string;
   name_key: string | null;
-  role: "admin" | "rater";
   is_anonymous: number;
   last_model_id: string | null;
   created_at: string;
@@ -19,7 +16,7 @@ export interface Store {
   active: number;
 }
 
-/** A catalog item (one model-color). The same row is rated, decided on and ordered. */
+/** A catalog item (one model-color). The same row is rated and ordered. */
 export interface Model {
   id: string;
   sku: string | null;
@@ -32,8 +29,6 @@ export interface Model {
   pairs: number | null;
   series: string | null;
   skus: string | null;
-  decision_level: Level | null;
-  rec_cartons: number | null;
   active: number;
   created_at: string;
 }
@@ -47,21 +42,19 @@ export interface ModelImage {
   created_at: string;
 }
 
-export type Stage = "rating" | "decision" | "ordering" | "closed";
-
 export interface Season {
   name: string;
-  stage: Stage;
+  /** The manager's switch: when off, nobody can rate or order. */
+  open: boolean;
   /** Last ordering day (YYYY-MM-DD, Israel time), or null. */
   deadline: string | null;
-  cartons: CartonsByLevel;
-  ratingOpen: boolean;
+  rules: ProposalRules;
   orderingOpen: boolean;
 }
 
+/** Who is signed in. One person can rate by name and also order for a store. */
 export interface SessionInfo {
-  role: Role;
-  id: string;
-  name: string;
-  lastModelId?: string | null;
+  user: { id: string; name: string; lastModelId: string | null } | null;
+  store: { id: string; name: string } | null;
+  admin: boolean;
 }

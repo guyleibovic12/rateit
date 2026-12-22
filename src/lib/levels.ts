@@ -1,5 +1,4 @@
-// The one scale the whole season runs on. Raters vote on it, the buyer decides on
-// it, and the franchise stores see the result as a recommended carton quantity.
+// The 1-4 rating scale. A person's own ratings become their draft order (lib/proposal).
 
 export type Level = 1 | 2 | 3 | 4;
 
@@ -10,11 +9,20 @@ export const LEVELS: { value: Level; label: string; detail: string; short: strin
   { value: 4, label: "דגם מצוין", detail: "להביא הרבה", short: "דגם מצוין" },
 ];
 
-export const isLevel = (v: unknown): v is Level => v === 1 || v === 2 || v === 3 || v === 4;
+export const SCORE_LABELS: Record<number, string> = {
+  1: "לא להביא",
+  2: "בלי השלמות",
+  3: "טוב - 2 קרטונים",
+  4: "מצוין - הרבה",
+};
+export const SCORE_COLORS: Record<number, string> = {
+  1: "lvl-1 lvl-solid",
+  2: "lvl-2 lvl-solid",
+  3: "lvl-3 lvl-solid",
+  4: "lvl-4 lvl-solid",
+};
 
-/** Recommended cartons per store for each level that enters the collection. */
-export type CartonsByLevel = Record<2 | 3 | 4, number>;
-export const DEFAULT_CARTONS: CartonsByLevel = { 2: 1, 3: 2, 4: 4 };
+export const isLevel = (v: unknown): v is Level => v === 1 || v === 2 || v === 3 || v === 4;
 
 export interface RatingStats {
   count: number;
@@ -30,8 +38,6 @@ export function statsOf(scores: number[]): RatingStats {
   return { count: scores.length, avg: scores.length ? sum / scores.length : null, votes };
 }
 
-/** What the team's votes recommend: the average, rounded to the nearest level. */
-export function recommendLevel(stats: RatingStats, minRaters = 1): Level | null {
-  if (stats.avg === null || stats.count < Math.max(1, minRaters)) return null;
-  return Math.min(4, Math.max(1, Math.round(stats.avg))) as Level;
-}
+/** The level an average is closest to. */
+export const averageLevel = ({ avg }: RatingStats): Level | null =>
+  avg === null ? null : (Math.min(4, Math.max(1, Math.round(avg))) as Level);

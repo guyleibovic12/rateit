@@ -1,47 +1,34 @@
 import { ApiError, bad, readJson, requireStore, route } from "@/lib/api-utils";
 import { imagesByModel } from "@/lib/catalog";
 import { db } from "@/lib/db";
-import { getSeason, ORDERABLE, requireOrderingOpen } from "@/lib/season";
+import { getSeason, requireOrderingOpen } from "@/lib/season";
+import { orderableItems, readChoices } from "@/lib/shop";
 
-const orderable = () =>
-  db
-    .prepare(
-      `SELECT m.id, m.sku, m.name, m.brand, m.category, m.gender, m.sizes, m.notes, m.pairs,
-              m.decision_level AS level, m.rec_cartons AS recommended
-         FROM models m WHERE ${ORDERABLE} ORDER BY m.category, m.gender, m.sku`
-    )
-    .all() as { id: string; pairs: number }[];
-
-/** The approved collection plus this store's draft, or its submitted order when there is no draft. */
+/** What can be ordered, plus this store's draft, or its sent order when there is no draft. */
 export const GET = route(async () => {
-  const store = await requireStore();
+  const { store, user } = await requireStore();
   const season = getSeason();
-  const order = db.prepare(`SELECT submitted_at AS t FROM store_orders WHERE store_id = ?`).get(store.id) as
-    | { t: number }
+  const order = db.prepare(`SELECT submitted_at AS at FROM store_orders WHERE store_id = ?`).get(store.id) as
+    | { at: number }
     | undefined;
-  // Before the window opens the collection is still being decided, so nothing is shown.
-  if (season.stage === "rating" || season.stage === "decision")
-    return { season, items: [], choices: {}, submittedAt: order?.t ?? null, hasDraft: false };
-
-  const read = (table: "draft_items" | "order_items") =>
-    db.prepare(`SELECT model_id AS id, cartons FROM ${table} WHERE store_id = ?`).all(store.id) as {
-      id: string;
-      cartons: number;
-    }[];
-  // Once the window is closed only the submitted order counts.
-  const draft = season.orderingOpen ? read("draft_items") : [];
+  // Once ordering is closed only the sent order counts.
+  const draft = season.orderingOpen ? readChoices("draft_items", store.id) : [];
   const images = imagesByModel();
+  const mine = user
+    ? (db.prepare(`SELECT COUNT(*) AS n FROM ratings r JOIN models m ON m.id = r.model_id WHERE r.user_id = ? AND m.active = 1`).get(user.id) as { n: number }).n
+    : 0;
   return {
     season,
-    items: orderable().map((i) => ({ ...i, images: images.get(i.id) ?? [] })),
-    choices: Object.fromEntries((draft.length ? draft : read("order_items")).map((r) => [r.id, r.cartons])),
-    submittedAt: order?.t ?? null,
+    items: orderableItems().map((i) => ({ ...i, images: images.get(i.id) ?? [] })),
+    lines: draft.length ? draft : readChoices("order_items", store.id),
+    submittedAt: order?.at ?? null,
     hasDraft: draft.length > 0,
+    myRatings: mine,
   };
 });
 
 /** Keeps only choices for items that can be ordered, and validates the quantities. */
-function readChoices(raw: unknown, items: { id: string }[]) {
+function parseChoices(raw: unknown, items: { id: string }[]) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw bad("הזמנה לא תקינה");
   const choices = new Map<string, number>();
   for (const { id } of items) {
@@ -53,35 +40,51 @@ function readChoices(raw: unknown, items: { id: string }[]) {
   return choices;
 }
 
+/** Replaces the draft's quantities. What was suggested for each item is carried along. */
+function saveDraft(storeId: string, choices: Map<string, number>) {
+  const before = new Map(
+    [...readChoices("order_items", storeId), ...readChoices("draft_items", storeId)].map((c) => [c.id, c])
+  );
+  const add = db.prepare(
+    `INSERT INTO draft_items (store_id, model_id, cartons, score, suggested, reason) VALUES (?, ?, ?, ?, ?, ?)`
+  );
+  db.prepare(`DELETE FROM draft_items WHERE store_id = ?`).run(storeId);
+  for (const [id, q] of choices) {
+    const b = before.get(id);
+    add.run(storeId, id, q, b?.score ?? null, b?.suggested ?? null, b?.reason ?? null);
+  }
+}
+
 /** Autosave of the draft. */
 export const PUT = route(async (req: Request) => {
-  const store = await requireStore();
+  const { store } = await requireStore();
   requireOrderingOpen();
-  const choices = readChoices((await readJson(req)).choices, orderable());
-  const add = db.prepare(`INSERT INTO draft_items (store_id, model_id, cartons) VALUES (?, ?, ?)`);
-  db.transaction(() => {
-    db.prepare(`DELETE FROM draft_items WHERE store_id = ?`).run(store.id);
-    for (const [id, q] of choices) add.run(store.id, id, q);
-  })();
+  const choices = parseChoices((await readJson(req)).choices, orderableItems());
+  db.transaction(() => saveDraft(store.id, choices))();
 });
 
-/** Submit, or resubmit, the order. Every approved item needs an explicit decision. */
+/** Send the order, or send it again. Every item needs an explicit decision. */
 export const POST = route(async (req: Request) => {
-  const store = await requireStore();
+  const { store, user } = await requireStore();
   requireOrderingOpen();
-  const items = orderable();
-  const choices = readChoices((await readJson(req)).choices, items);
+  const items = orderableItems();
+  const choices = parseChoices((await readJson(req)).choices, items);
   const missing = items.filter((i) => !choices.has(i.id)).length;
   if (missing) throw new ApiError(409, `נותרו ${missing} דגמים ללא החלטה`, { missing });
   const submittedAt = Date.now();
-  const add = db.prepare(`INSERT INTO order_items (store_id, model_id, cartons, pairs) VALUES (?, ?, ?, ?)`);
+  const pairs = new Map(items.map((i) => [i.id, i.pairs]));
+  const add = db.prepare(
+    `INSERT INTO order_items (store_id, model_id, cartons, pairs, score, suggested, reason) VALUES (?, ?, ?, ?, ?, ?, ?)`
+  );
   db.transaction(() => {
+    saveDraft(store.id, choices);
+    const lines = readChoices("draft_items", store.id);
     db.prepare(
-      `INSERT INTO store_orders (store_id, submitted_at) VALUES (?, ?)
-       ON CONFLICT(store_id) DO UPDATE SET submitted_at = excluded.submitted_at`
-    ).run(store.id, submittedAt);
+      `INSERT INTO store_orders (store_id, submitted_at, by_name) VALUES (?, ?, ?)
+       ON CONFLICT(store_id) DO UPDATE SET submitted_at = excluded.submitted_at, by_name = excluded.by_name`
+    ).run(store.id, submittedAt, user?.name ?? null);
     db.prepare(`DELETE FROM order_items WHERE store_id = ?`).run(store.id);
-    for (const i of items) add.run(store.id, i.id, choices.get(i.id)!, i.pairs);
+    for (const l of lines) add.run(store.id, l.id, l.cartons, pairs.get(l.id), l.score, l.suggested, l.reason);
     db.prepare(`DELETE FROM draft_items WHERE store_id = ?`).run(store.id);
   })();
   return { submittedAt };

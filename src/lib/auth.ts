@@ -8,7 +8,12 @@ const LEGACY_COOKIE = "rateit_session"; // held the raw user id
 const USER_TTL_DAYS = 180;
 const STORE_TTL_DAYS = 14;
 
-export type Session = { user: User; store?: undefined } | { store: Store; user?: undefined };
+/** One browser session: a person, a store they order for, or both. */
+export interface Session {
+  user: User | null;
+  store: Store | null;
+  admin: boolean;
+}
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -27,15 +32,14 @@ export function findOrCreateUser(rawName: string): User {
   const id = randomUUID();
   if (!name) {
     db.prepare(
-      `INSERT INTO users (id, name, name_key, role, is_anonymous) VALUES (?, ?, NULL, 'rater', 1)`
+      `INSERT INTO users (id, name, name_key, is_anonymous) VALUES (?, ?, NULL, 1)`
     ).run(id, `אנונימי-${id.slice(0, 4)}`);
     return getUser(id)!;
   }
   db.prepare(
-    `INSERT INTO users (id, name, name_key, role) VALUES (?, ?, ?, ?)
-     ON CONFLICT(name_key) WHERE name_key IS NOT NULL
-     DO UPDATE SET role = excluded.role, last_seen_at = datetime('now')`
-  ).run(id, name, normalizeName(name), isAdminName(name) ? "admin" : "rater");
+    `INSERT INTO users (id, name, name_key) VALUES (?, ?, ?)
+     ON CONFLICT(name_key) WHERE name_key IS NOT NULL DO UPDATE SET last_seen_at = datetime('now')`
+  ).run(id, name, normalizeName(name));
   return db.prepare(`SELECT * FROM users WHERE name_key = ?`).get(normalizeName(name)) as User;
 }
 
@@ -76,27 +80,41 @@ export const clearFailures = (key: string) =>
 
 // ── sessions ──
 
-export async function startSession(who: { userId: string } | { storeId: string }) {
+/**
+ * Adds an identity to this browser's session. Signing in by name keeps the store,
+ * and signing in to a store keeps the person. Only the admin sign-in grants admin.
+ * The token is replaced every time.
+ */
+export async function signIn(add: { userId: string; admin?: boolean } | { storeId: string }) {
+  const now = Date.now();
+  const current = await getSession();
+  const row =
+    "storeId" in add
+      ? { user: current?.user?.id ?? null, store: add.storeId, admin: !!current?.admin }
+      : { user: add.userId, store: add.admin ? null : (current?.store?.id ?? null), admin: !!add.admin };
+  await endSession();
+
   const token = randomBytes(32).toString("hex");
-  const isStore = "storeId" in who;
-  const maxAge = (isStore ? STORE_TTL_DAYS : USER_TTL_DAYS) * 86400;
-  db.prepare(`DELETE FROM sessions WHERE expires < ?`).run(Date.now());
-  db.prepare(`INSERT INTO sessions (token_hash, user_id, store_id, expires) VALUES (?, ?, ?, ?)`).run(
-    sha(token),
-    isStore ? null : who.userId,
-    isStore ? who.storeId : null,
-    Date.now() + maxAge * 1000
-  );
-  const h = await headers();
-  const jar = await cookies();
-  jar.set(COOKIE, token, {
+  const maxAge = (row.admin || !row.user ? STORE_TTL_DAYS : USER_TTL_DAYS) * 86400;
+  db.prepare(`DELETE FROM sessions WHERE expires < ?`).run(now);
+  db.prepare(
+    `INSERT INTO sessions (token_hash, user_id, store_id, is_admin, store_until, expires) VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(sha(token), row.user, row.store, row.admin ? 1 : 0, row.store ? now + STORE_TTL_DAYS * 86400_000 : null, now + maxAge * 1000);
+  (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
     maxAge,
-    secure: h.get("x-forwarded-proto") === "https",
+    secure: (await headers()).get("x-forwarded-proto") === "https",
   });
-  jar.delete(LEGACY_COOKIE);
+}
+
+/** Stop ordering for the current store. A person who signed in by name stays signed in. */
+export async function leaveStore() {
+  const current = await getSession();
+  if (!current?.user) return endSession();
+  const token = (await cookies()).get(COOKIE)?.value;
+  if (token) db.prepare(`UPDATE sessions SET store_id = NULL, store_until = NULL WHERE token_hash = ?`).run(sha(token));
 }
 
 export async function endSession() {
@@ -111,23 +129,22 @@ export async function getSession(): Promise<Session | null> {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) {
-    // Raters who signed in before the upgrade keep their progress. Never honoured for admins.
+    // Raters who signed in before the upgrade keep their progress. It never makes anyone an admin.
     const legacy = jar.get(LEGACY_COOKIE)?.value;
     const user = legacy ? getUser(legacy) : undefined;
-    return user?.role === "rater" ? { user } : null;
+    return user ? { user, store: null, admin: false } : null;
   }
+  const now = Date.now();
   const row = db
-    .prepare(`SELECT user_id, store_id FROM sessions WHERE token_hash = ? AND expires > ?`)
-    .get(sha(token), Date.now()) as { user_id: string | null; store_id: string | null } | undefined;
-  if (row?.user_id) {
-    const user = getUser(row.user_id);
-    return user ? { user } : null;
-  }
-  if (row?.store_id) {
-    const store = db
-      .prepare(`SELECT id, name, active FROM stores WHERE id = ? AND active = 1`)
-      .get(row.store_id) as Store | undefined;
-    return store ? { store } : null;
-  }
-  return null;
+    .prepare(`SELECT user_id, store_id, is_admin, store_until FROM sessions WHERE token_hash = ? AND expires > ?`)
+    .get(sha(token), now) as
+    | { user_id: string | null; store_id: string | null; is_admin: number; store_until: number | null }
+    | undefined;
+  if (!row) return null;
+  const user = (row.user_id && getUser(row.user_id)) || null;
+  const store =
+    row.store_id && (row.store_until ?? 0) > now
+      ? ((db.prepare(`SELECT id, name, active FROM stores WHERE id = ? AND active = 1`).get(row.store_id) as Store | undefined) ?? null)
+      : null;
+  return user || store ? { user, store, admin: !!row.is_admin && !!user } : null;
 }

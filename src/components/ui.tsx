@@ -10,7 +10,7 @@ export function Brand({ sub }: { sub?: string }) {
   return (
     <div className="leading-none">
       <span className="text-xl font-extrabold tracking-tight" dir="ltr">
-        papaya<span className="text-accent">.</span>
+        RateIt<span className="text-accent">.</span>
       </span>
       {sub && <span className="block text-[11px] text-muted mt-1">{sub}</span>}
     </div>
@@ -18,7 +18,7 @@ export function Brand({ sub }: { sub?: string }) {
 }
 
 /** The one top bar, for every role. */
-export function TopBar({ season, name, children, onLogout }: { season?: string; name: string; children?: ReactNode; onLogout?: () => void }) {
+export function TopBar({ season, name, children, onLogout }: { season?: string; name: string; children?: ReactNode; onLogout?: (() => void) | null }) {
   return (
     <header className="sticky top-0 z-30 bg-background/95 backdrop-blur border-b border-border">
       <div className="max-w-7xl mx-auto px-4 h-16 flex items-center gap-3">
@@ -26,9 +26,11 @@ export function TopBar({ season, name, children, onLogout }: { season?: string; 
         <div className="flex-1 flex items-center justify-center gap-2 min-w-0">{children}</div>
         <span className="text-sm font-medium truncate max-w-32 hidden sm:block">{name}</span>
         <ThemeToggle />
-        <button className="btn btn-icon" aria-label="יציאה" title="יציאה" onClick={onLogout ?? (() => void logout())}>
-          <LogOut size={18} />
-        </button>
+        {onLogout !== null && (
+          <button className="btn btn-icon" aria-label="יציאה" title="יציאה" onClick={onLogout ?? (() => void logout())}>
+            <LogOut size={18} />
+          </button>
+        )}
       </div>
     </header>
   );

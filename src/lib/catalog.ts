@@ -120,7 +120,10 @@ export function linkUnassignedPhotos(): number {
   return n;
 }
 
-/** File names per model, in display order. */
+/**
+ * File names per model, in display order. 272338B35 and 272338S35 are the same
+ * shoe in a photo, so a model without photos shows those of its twin.
+ */
 export function imagesByModel(): Map<string, string[]> {
   const rows = db
     .prepare(
@@ -128,6 +131,29 @@ export function imagesByModel(): Map<string, string[]> {
     )
     .all() as { model_id: string; filename: string }[];
   const map = new Map<string, string[]>();
-  for (const r of rows) map.set(r.model_id, [...(map.get(r.model_id) ?? []), r.filename]);
+  for (const r of rows) {
+    const list = map.get(r.model_id);
+    if (list) list.push(r.filename);
+    else map.set(r.model_id, [r.filename]);
+  }
+  const models = allModelRefs().filter((m) => m.sku);
+  const byKey = new Map<string, string[]>();
+  for (const m of models) {
+    const own = map.get(m.id);
+    if (own && !byKey.has(modelColorKey(m.sku))) byKey.set(modelColorKey(m.sku), own);
+  }
+  for (const m of models) {
+    const shared = byKey.get(modelColorKey(m.sku));
+    if (shared && !map.has(m.id)) map.set(m.id, shared);
+  }
   return map;
+}
+
+/** Before a model is deleted: hand its photos to a twin that shows them too. */
+export function handOverPhotos(id: string) {
+  const all = allModelRefs();
+  const me = all.find((m) => m.id === id);
+  if (!me?.sku) return;
+  const twin = all.find((m) => m.id !== id && m.sku && modelColorKey(m.sku) === modelColorKey(me.sku));
+  if (twin) db.prepare(`UPDATE images SET model_id = ? WHERE model_id = ?`).run(twin.id, id);
 }

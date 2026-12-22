@@ -6,7 +6,7 @@
   --surface-2: #eef0f4;
   --foreground: #14161c;
   --muted: #6b7280;
-  --accent: #d43c17;
+  --accent: #ff5a36;
   --on-accent: #ffffff;
   --accent-2: #9a5a06;
   --border: #e3e5ea;
@@ -22,8 +22,8 @@
     --surface-2: #1f232c;
     --foreground: #f5f6f8;
     --muted: #8b92a3;
-    --accent: #ff7a5c;
-    --on-accent: #1c0d08;
+    --accent: #ff5a36;
+    --on-accent: #ffffff;
     --accent-2: #ffb020;
     --border: #2a2f3a;
     --success: #3ddc84;
@@ -38,8 +38,8 @@
   --surface-2: #1f232c;
   --foreground: #f5f6f8;
   --muted: #8b92a3;
-  --accent: #ff7a5c;
-    --on-accent: #1c0d08;
+  --accent: #ff5a36;
+    --on-accent: #ffffff;
   --accent-2: #ffb020;
   --border: #2a2f3a;
   --success: #3ddc84;
@@ -161,4 +161,41 @@ textarea {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* ── Photo depth (components/DepthPhoto) ── */
+.depth {
+  perspective: 700px;
+  touch-action: pan-y;
+  background: white;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+div.depth { cursor: inherit; }
+.depth-stage {
+  --x: 0;
+  --y: 0;
+  --on: 0;
+  position: relative;
+  transform: rotateY(calc(var(--x) * 34deg)) rotateX(calc(var(--y) * -26deg));
+  transition: transform 0.18s ease-out;
+}
+.depth-photo img {
+  transform: translate(calc(var(--x) * 5%), calc(var(--y) * 5%)) scale(1.04);
+  filter: drop-shadow(calc(var(--x) * -22px) calc(8px + var(--y) * -14px) 10px rgb(0 0 0 / calc(var(--on) * 0.16)));
+  transition: transform 0.18s ease-out;
+}
+.depth-light {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: var(--on);
+  transition: opacity 0.18s ease-out;
+  background: radial-gradient(circle at calc(50% + var(--x) * 90%) calc(50% + var(--y) * 90%), transparent 25%, rgb(20 22 28 / 0.09) 85%);
+}
+.depth-zoomed { transform: none; }
+.depth-zoomed .depth-photo img { transform: translate(calc(var(--x) * -110%), calc(var(--y) * -110%)) scale(2.2); }
+.depth:has(.depth-zoomed) { cursor: zoom-out; touch-action: none; }
+@media (prefers-reduced-motion: reduce) {
+  .depth-stage:not(.depth-zoomed), .depth-stage:not(.depth-zoomed) img { transform: none; transition: none; }
 }

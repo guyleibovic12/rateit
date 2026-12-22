@@ -4,8 +4,8 @@ import { createModel } from "@/lib/modelWrite";
 import { db } from "@/lib/db";
 
 /**
- * The rating catalog. Raters never receive the buyer's decision or other
- * people's scores, so neither can sway a vote. Admins may ask for everything.
+ * The rating catalog. Raters never receive other people's scores, so those
+ * cannot sway a vote. Admins may ask for everything.
  */
 export const GET = route(async (req: Request) => {
   const user = await requireUser();

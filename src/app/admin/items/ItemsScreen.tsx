@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Download, FileSpreadsheet, Plus } from "lucide-react";
-import { Choice, Empty, LevelBadge, Loading, Modal, Notice, PageTitle, Photo, SearchBox } from "@/components/ui";
+import { Choice, Empty, Loading, Modal, Notice, PageTitle, Photo, SearchBox } from "@/components/ui";
 import { api, errorText, many, matches, unique, useLoad } from "@/lib/client";
 import { downloadSheets, FIELDS, guessMapping, itemsFrom, readSheet, type FieldId, type ImportItem, type Mapping } from "@/lib/spreadsheet";
 import type { Model } from "@/lib/types";
@@ -41,12 +41,12 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
   const models = data.models;
   const shown = models.filter((m) =>
     (!category || m.category === category) &&
-    (show === "" || (show === "pairs" && m.active && !m.pairs && m.decision_level !== 1) || (show === "photo" && m.active && !m.images.length) || (show === "off" && !m.active)) &&
+    (show === "" || (show === "pairs" && m.active && !m.pairs) || (show === "photo" && m.active && !m.images.length) || (show === "off" && !m.active)) &&
     matches(query, m.name, m.sku, m.brand, m.category));
 
   return (
     <div className="space-y-5" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void pick(e.dataTransfer.files[0]); }}>
-      <PageTitle title="קטלוג" sub="כל דגם מוגדר פעם אחת, ומשמש לדירוג, להחלטה ולהזמנה.">
+      <PageTitle title="קטלוג" sub="כל דגם מוגדר פעם אחת, ומשמש גם לדירוג וגם להזמנה.">
         <button className="btn" onClick={() => void template()}><Download size={17} /> תבנית</button>
         <button className="btn" onClick={() => setEditing("new")}><Plus size={17} /> דגם חדש</button>
         <button className="btn btn-primary" onClick={() => input.current?.click()}><FileSpreadsheet size={17} /> ייבוא מקובץ</button>
@@ -69,7 +69,7 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
           {shown.length === 0 ? <Empty title="אין דגמים מתאימים" /> : (
             <div className="card overflow-x-auto">
               <table className="table">
-                <thead><tr><th>דגם</th><th>משפחה / מין</th><th>מידות</th><th>זוגות בקרטון</th><th>החלטה</th><th><span className="sr-only">פעולות</span></th></tr></thead>
+                <thead><tr><th>דגם</th><th>משפחה / מין</th><th>מידות</th><th>זוגות בקרטון</th><th>דירוגים</th><th><span className="sr-only">פעולות</span></th></tr></thead>
                 <tbody>
                   {shown.map((m) => (
                     <tr key={m.id} className={m.active ? "" : "opacity-55"}>
@@ -80,7 +80,7 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
                       <td className="whitespace-nowrap">{[m.category, m.gender].filter(Boolean).join(" / ") || "–"}</td>
                       <td className="whitespace-nowrap"><bdi>{m.sizes || "–"}</bdi></td>
                       <td>{m.pairs ?? <span className="text-danger">חסר</span>}</td>
-                      <td><LevelBadge level={m.decision_level} /></td>
+                      <td>{m.ratingCount || "–"}</td>
                       <td><button className="btn btn-sm" onClick={() => setEditing(m)}>עריכה</button></td>
                     </tr>
                   ))}
@@ -119,7 +119,7 @@ function ImportPanel({ sheet, onCancel, onDone }: { sheet: { name: string; rows:
   }
   return (
     <section className="card p-5 space-y-4">
-      <div><h2 className="font-semibold">ייבוא: <bdi>{sheet.name}</bdi></h2><p className="text-xs text-muted mt-1">בדקו שהעמודות זוהו נכון. דגם קיים מתעדכן, ותא ריק בקובץ לא מוחק מידע. דירוגים והחלטות לא משתנים.</p></div>
+      <div><h2 className="font-semibold">ייבוא: <bdi>{sheet.name}</bdi></h2><p className="text-xs text-muted mt-1">בדקו שהעמודות זוהו נכון. דגם קיים מתעדכן, ותא ריק בקובץ לא מוחק מידע. הדירוגים לא משתנים.</p></div>
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
         {FIELDS.map((f) => (
           <label key={f.id} className="label"><span>{f.label}</span>

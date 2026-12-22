@@ -1,8 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import type { Role, Season, SessionInfo } from "./types";
+import type { Season, SessionInfo } from "./types";
 
 export class RequestError extends Error {
   constructor(
@@ -58,26 +57,16 @@ export function useLoad<T>(path: string) {
   return { data, setData, error, reload };
 }
 
-export const homeFor = (role: Role) =>
-  role === "admin" ? "/admin" : role === "store" ? "/shop" : "/rate";
+export const useSession = () => {
+  const { data, error, reload } = useLoad<{ session: SessionInfo; season: Season }>("/api/auth/me");
+  return { session: data?.session ?? null, season: data?.season ?? null, error, reload };
+};
 
-/** The signed-in identity. Anyone without one of the given roles is sent to their own screen. */
-export function useSession(allowed?: Role[]) {
-  const router = useRouter();
-  const { data, error } = useLoad<{ session: SessionInfo | null; season: Season }>("/api/auth/me");
-  const role = data?.session?.role;
-  const ok = !allowed || (!!role && allowed.includes(role));
-  useEffect(() => {
-    if (data && !ok) router.replace(role ? homeFor(role) : "/");
-  }, [data, ok, role, router]);
-  return { session: ok ? (data?.session ?? null) : null, season: data?.season ?? null, ready: !!data && ok, error };
-}
-
-export async function logout() {
+export async function logout(to = "/") {
   await api("/api/auth/logout", "POST");
   // A full load on purpose: nothing the previous person saw stays in memory.
-  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-  window.location.href = "/";
+   
+  window.location.href = to;
 }
 
 /** "דגם אחד" for one, "5 דגמים" otherwise. */

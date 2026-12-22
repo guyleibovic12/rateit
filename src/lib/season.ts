@@ -1,12 +1,10 @@
 import { ApiError } from "./api-utils";
 import { db } from "./db";
-import { DEFAULT_CARTONS } from "./levels";
-import type { Season, Stage } from "./types";
+import { DEFAULT_RULES } from "./proposal";
+import type { Season } from "./types";
 
-export const STAGES: Stage[] = ["rating", "decision", "ordering", "closed"];
-
-/** SQL condition for a model that franchise stores can see and order. */
-export const ORDERABLE = `m.active = 1 AND m.decision_level >= 2 AND m.pairs > 0`;
+/** SQL condition for a model that can be ordered. */
+export const ORDERABLE = `m.active = 1 AND m.pairs > 0`;
 
 const todayInIsrael = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(new Date());
@@ -14,19 +12,18 @@ const todayInIsrael = () =>
 export function getSeason(): Season {
   const rows = db.prepare(`SELECT key, value FROM settings`).all() as { key: string; value: string }[];
   const s = Object.fromEntries(rows.map((r) => [r.key, JSON.parse(r.value)]));
-  const stage: Stage = s.stage ?? "rating";
+  const open: boolean = s.open ?? s.stage !== "closed";
   const deadline: string | null = s.deadline ?? null;
   return {
     name: s.name ?? "העונה הבאה",
-    stage,
+    open,
     deadline,
-    cartons: { ...DEFAULT_CARTONS, ...s.cartons },
-    ratingOpen: stage === "rating",
-    orderingOpen: stage === "ordering" && (!deadline || todayInIsrael() <= deadline),
+    rules: { ...DEFAULT_RULES, ...s.rules },
+    orderingOpen: open && (!deadline || todayInIsrael() <= deadline),
   };
 }
 
-export function saveSeason(patch: Partial<Pick<Season, "name" | "stage" | "deadline" | "cartons">>) {
+export function saveSeason(patch: Partial<Pick<Season, "name" | "open" | "deadline" | "rules">>) {
   const put = db.prepare(
     `INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`
   );
@@ -36,7 +33,7 @@ export function saveSeason(patch: Partial<Pick<Season, "name" | "stage" | "deadl
 }
 
 export function requireRatingOpen() {
-  if (!getSeason().ratingOpen) throw new ApiError(409, "שלב הדירוג נסגר");
+  if (!getSeason().open) throw new ApiError(409, "הדירוג סגור כרגע");
 }
 export function requireOrderingOpen() {
   if (!getSeason().orderingOpen) throw new ApiError(409, "ההזמנות סגורות כרגע");

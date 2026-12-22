@@ -21,10 +21,10 @@ export const POST = route(async (req: Request) => {
   const b = await readJson<{ id?: string; name?: string; code?: string; active?: boolean }>(req);
   const name = String(b.name ?? "").trim();
   const code = String(b.code ?? "");
-  if (!name || name.length > 150) throw bad("יש להזין שם חנות");
+  if (!name || name.length > 150) throw bad("יש להזין שם סניף");
   if ((!b.id || code) && (code.length < 4 || code.length > 100)) throw bad("קוד כניסה: לפחות 4 תווים");
   if (db.prepare(`SELECT 1 FROM stores WHERE name = ? AND id != ?`).get(name, b.id ?? ""))
-    throw bad("כבר קיימת חנות בשם הזה");
+    throw bad("כבר קיים סניף בשם הזה");
   const active = b.active === false ? 0 : 1;
 
   if (!b.id) {
@@ -34,7 +34,7 @@ export const POST = route(async (req: Request) => {
     return { id };
   }
   if (!db.prepare(`UPDATE stores SET name = ?, active = ? WHERE id = ?`).run(name, active, b.id).changes)
-    throw bad("החנות לא נמצאה");
+    throw bad("הסניף לא נמצא");
   if (code) {
     const { salt, hash } = hashCode(code);
     db.prepare(`UPDATE stores SET salt = ?, hash = ? WHERE id = ?`).run(salt, hash, b.id);

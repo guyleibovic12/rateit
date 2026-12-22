@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Loading } from "@/components/ui";
 import { api, errorText, useLoad, useSession } from "@/lib/client";
@@ -36,16 +37,22 @@ export const useRate = () => useContext(Ctx)!;
 
 /** Holds the catalog for all rating screens, so moving between models is instant. */
 export function RateProvider({ children }: { children: ReactNode }) {
-  const { session, season, ready, error: sessionError } = useSession(["rater", "admin"]);
+  const { session, season, error: sessionError } = useSession();
+  const router = useRouter();
+  const signedOut = !!session && !session.user;
   const { data, setData, error: loadError } = useLoad<{ models: RateModel[] }>("/api/models");
   const [lastId, setLastId] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (signedOut) router.replace("/");
+  }, [signedOut, router]);
+
+  useEffect(() => {
     if (lastId) api("/api/state", "POST", { modelId: lastId }).catch(() => {});
   }, [lastId]);
 
-  if (!ready || !session || !season || !data) return <Loading error={sessionError || (ready ? loadError : "")} />;
+  if (!session?.user || !season || !data) return <Loading error={sessionError || (session?.user ? loadError : "")} />;
 
   async function rate(id: string, score: Level | null) {
     try {
@@ -62,7 +69,7 @@ export function RateProvider({ children }: { children: ReactNode }) {
 
   const value: RateState = {
     session, season, models: data.models, rated: data.models.filter((m) => m.myRating !== null).length,
-    lastId: lastId ?? session.lastModelId ?? null, setLastId, rate, error,
+    lastId: lastId ?? session.user.lastModelId, setLastId, rate, error,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

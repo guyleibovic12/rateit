@@ -1,84 +1,226 @@
 "use client";
 
-import Link from "next/link";
-import { useState } from "react";
-import { ChevronLeft } from "lucide-react";
-import { Choice, Empty, LevelBadge, Notice, Photo, Progress, SearchBox, Segments } from "@/components/ui";
-import { matches, unique } from "@/lib/client";
-import RateBar from "./RateBar";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { Photo } from "@/components/ui";
+import { SCORE_COLORS, SCORE_LABELS } from "@/lib/levels";
+import DraftCard from "./DraftCard";
 import { useRate } from "./RateContext";
+import ThemeToggle from "@/components/ThemeToggle";
 
-export default function RateListPage() {
-  const { models, rated, season, lastId } = useRate();
-  const [query, setQuery] = useState("");
-  const [state, setState] = useState<"all" | "todo" | "done">("all");
-  const [brand, setBrand] = useState("");
-  const [category, setCategory] = useState("");
-  const [gender, setGender] = useState("");
 
-  const inBrand = models.filter((m) => !brand || m.brand === brand);
-  const brands = unique(models.map((m) => m.brand));
-  const categories = unique(inBrand.map((m) => m.category));
-  const genders = unique(inBrand.map((m) => m.gender));
-  const shown = inBrand.filter(
-    (m) =>
-      (state === "all" || (state === "done") === (m.myRating !== null)) &&
-      (!category || m.category === category) &&
-      (!gender || m.gender === gender) &&
-      matches(query, m.name, m.sku, m.brand)
-  );
-  const last = models.find((m) => m.id === lastId && m.myRating === null);
-  const next = last ?? models.find((m) => m.myRating === null);
+type Filter = "all" | "rated" | "unrated";
+
+export default function RateHomePage() {
+  const { models, rated: ratedCount, lastId, season } = useRate();
+  const router = useRouter();
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [brandFilter, setBrandFilter] = useState<Set<string>>(new Set());
+  const [categoryFilter, setCategoryFilter] = useState<Set<string>>(new Set());
+
+  const firstUnratedId = useMemo(() => {
+    const m = models.find((m) => m.myRating === null);
+    return m?.id ?? null;
+  }, [models]);
+
+  const brands = useMemo(() => {
+    const set = new Set(models.map((m) => m.brand).filter((b): b is string => !!b));
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [models]);
+
+  const categories = useMemo(() => {
+    const scoped = brandFilter.size > 0 ? models.filter((m) => m.brand && brandFilter.has(m.brand)) : models;
+    const set = new Set(scoped.map((m) => m.category).filter((c): c is string => !!c));
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [models, brandFilter]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- prune category selections that fell out of scope when the brand filter changed
+    setCategoryFilter((prev) => {
+      const next = new Set([...prev].filter((c) => categories.includes(c)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [categories]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return models.filter((m) => {
+      if (filter === "rated" && m.myRating === null) return false;
+      if (filter === "unrated" && m.myRating !== null) return false;
+      if (brandFilter.size > 0 && !(m.brand && brandFilter.has(m.brand))) return false;
+      if (categoryFilter.size > 0 && !(m.category && categoryFilter.has(m.category))) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        (m.sku || "").toLowerCase().includes(q) ||
+        (m.brand || "").toLowerCase().includes(q)
+      );
+    });
+  }, [models, search, filter, brandFilter, categoryFilter]);
+
+  function toggleInSet(setter: typeof setBrandFilter, value: string) {
+    setter((prev) => {
+      const next = new Set(prev);
+      if (next.has(value)) next.delete(value);
+      else next.add(value);
+      return next;
+    });
+  }
+
+  function continueRating() {
+    const target = (models.find((m) => m.id === lastId && m.myRating === null)?.id) || firstUnratedId || models[0]?.id;
+    if (target) router.push(`/rate/${target}`);
+  }
+
+  if (models.length === 0) {
+    return (
+      <main className="min-h-screen flex items-center justify-center p-6 text-center">
+        <p className="text-muted">אין עדיין דגמים לדירוג. הם יופיעו כאן בקרוב.</p>
+      </main>
+    );
+  }
 
   return (
-    <>
-      <RateBar here="list" />
-      <main className="max-w-5xl mx-auto p-4 pb-12 space-y-5">
-        <section className="card p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-bold">{rated === models.length && rated > 0 ? "סיימת לדרג את הקולקציה" : "מה להביא לעונה?"}</h1>
-              <p className="text-sm text-muted mt-0.5">{rated} מתוך {models.length} דגמים דורגו</p>
-            </div>
-            {season.ratingOpen && next && (
-              <Link href={`/rate/${next.id}`} className="btn btn-primary min-h-12 px-6">
-                {rated === 0 ? "התחלת דירוג" : "המשך לדרג"} <ChevronLeft size={18} />
-              </Link>
-            )}
-          </div>
-          <Progress value={rated} total={models.length} label="התקדמות הדירוג" />
-        </section>
-        {!season.ratingOpen && <Notice type="info">שלב הדירוג הסתיים. אפשר לראות את הדירוגים שלך, אבל לא לשנות אותם.</Notice>}
+    <main className="min-h-screen pb-10">
+      <header className="sticky top-0 z-10 bg-background/95 backdrop-blur border-b border-border px-4 py-3 flex items-center justify-between">
+        <div>
+          <h1 className="text-lg font-bold">דגמים לדירוג</h1>
+          <p className="text-muted text-xs">
+            {ratedCount} מתוך {models.length} דורגו
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <button
+            onClick={() => router.push("/rate/summary")}
+            className="text-sm text-muted border border-border rounded-lg px-3 py-1.5"
+          >
+            הסיכום שלי
+          </button>
+          <button
+            onClick={() => router.push("/")}
+            className="text-sm text-muted border border-border rounded-lg px-3 py-1.5"
+          >
+            בית
+          </button>
+        </div>
+      </header>
 
-        {models.length === 0 ? (
-          <Empty title="אין עדיין דגמים לדירוג">הדגמים יופיעו כאן אחרי שהמנהל יעלה את הקטלוג.</Empty>
-        ) : (
-          <>
-            <div className="flex flex-wrap gap-2">
-              <SearchBox value={query} onChange={setQuery} placeholder="חיפוש שם, מותג או קוד" />
-              {brands.length > 1 && <Choice label="מותג" all="כל המותגים" value={brand} options={brands} onChange={(v) => { setBrand(v); setCategory(""); setGender(""); }} />}
-              {categories.length > 1 && <Choice label="משפחה" all="כל המשפחות" value={category} options={categories} onChange={setCategory} />}
-              {genders.length > 1 && <Choice label="מין" all="כל המינים" value={gender} options={genders} onChange={setGender} />}
-              <Segments label="מצב דירוג" value={state} onChange={setState} options={[{ id: "all", label: "הכל" }, { id: "todo", label: "טרם דורגו" }, { id: "done", label: "דורגו" }]} />
-            </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {shown.map((m) => (
-                <Link key={m.id} href={`/rate/${m.id}`} className="card overflow-hidden hover:border-muted transition">
-                  <div className="relative">
-                    <Photo file={m.images[0]} alt={m.name} className="aspect-square" />
-                    {m.myRating && <span className="absolute bottom-2 right-2"><LevelBadge level={m.myRating} /></span>}
-                  </div>
-                  <div className="p-3">
-                    <p className="text-sm font-medium truncate">{m.name}</p>
-                    <p className="text-xs text-muted truncate"><bdi>{m.sku}</bdi></p>
-                  </div>
-                </Link>
+      <div className="px-4 pt-4 max-w-3xl mx-auto space-y-4">
+        {!season.open && <p className="text-sm text-center text-muted">הדירוג סגור כרגע. אפשר רק לצפות.</p>}
+        {ratedCount > 0 && <DraftCard />}
+        {season.open && ratedCount < models.length && <button
+          onClick={continueRating}
+          className="w-full rounded-xl bg-accent py-3.5 font-semibold text-white active:scale-[0.98] transition"
+        >
+          {ratedCount === 0 ? "התחל לדרג" : "המשך לדרג ←"}
+        </button>}
+
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="חיפוש לפי שם, מותג או מק&quot;ט..."
+          className="w-full rounded-xl bg-surface border border-border px-4 py-2.5 text-sm outline-none focus:border-accent transition"
+        />
+
+        <div className="flex gap-1.5">
+          {[
+            { id: "all", label: "הכל" },
+            { id: "unrated", label: "טרם דורגו" },
+            { id: "rated", label: "דורגו" },
+          ].map((f) => (
+            <button
+              key={f.id}
+              onClick={() => setFilter(f.id as Filter)}
+              className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${
+                filter === f.id ? "bg-accent text-white" : "bg-surface-2 text-muted"
+              }`}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+
+        {brands.length > 1 && (
+          <div className="space-y-1.5">
+            <h3 className="text-xs font-medium text-muted px-1">מותג</h3>
+            <div className="flex flex-wrap gap-1.5">
+              {brands.map((b) => (
+                <button
+                  key={b}
+                  onClick={() => toggleInSet(setBrandFilter, b)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${
+                    brandFilter.has(b) ? "bg-accent text-white" : "bg-surface-2 text-muted"
+                  }`}
+                >
+                  {b}
+                </button>
               ))}
             </div>
-            {shown.length === 0 && <Empty title="לא נמצאו דגמים מתאימים" />}
-          </>
+          </div>
         )}
-      </main>
-    </>
+
+        {categories.length > 1 && (
+          <div className="space-y-1.5">
+            <h3 className="text-xs font-medium text-muted px-1">משפחה</h3>
+            <div className="flex flex-wrap gap-1.5">
+              {categories.map((c) => (
+                <button
+                  key={c}
+                  onClick={() => toggleInSet(setCategoryFilter, c)}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition ${
+                    categoryFilter.has(c) ? "bg-accent text-white" : "bg-surface-2 text-muted"
+                  }`}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(brandFilter.size > 0 || categoryFilter.size > 0) && (
+          <button
+            onClick={() => {
+              setBrandFilter(new Set());
+              setCategoryFilter(new Set());
+            }}
+            className="text-sm text-muted underline"
+          >
+            נקה סינון מותג/משפחה
+          </button>
+        )}
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {filtered.map((m) => (
+            <button
+              key={m.id}
+              onClick={() => router.push(`/rate/${m.id}`)}
+              className="text-right bg-surface border border-border rounded-xl overflow-hidden active:scale-[0.98] transition"
+            >
+              <div className="relative aspect-square w-full bg-white">
+                <Photo file={m.images[0]} alt={m.name} className="w-full h-full" />
+                {m.myRating !== null && (
+                  <span
+                    className={`absolute top-1.5 left-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${SCORE_COLORS[m.myRating]}`}
+                  >
+                    {SCORE_LABELS[m.myRating]}
+                  </span>
+                )}
+              </div>
+              <div className="p-2">
+                <p className="text-xs font-medium truncate">{m.name}</p>
+                <p className="text-[11px] text-muted truncate">{m.sku}</p>
+              </div>
+            </button>
+          ))}
+        </div>
+
+        {filtered.length === 0 && (
+          <p className="text-muted text-sm text-center py-8">לא נמצאו דגמים תואמים</p>
+        )}
+      </div>
+    </main>
   );
 }

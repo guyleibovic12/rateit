@@ -10,8 +10,8 @@ const rubik = Rubik({
 });
 
 export const metadata: Metadata = {
-  title: "Papaya | קולקציה והזמנות",
-  description: "דירוג הקולקציה, החלטות רכש והזמנות זכיינים במקום אחד",
+  title: "RateIt | דירוג והזמנת הקולקציה",
+  description: "מדרגים את הדגמים ומקבלים טיוטת הזמנה מוכנה",
   icons: "/favicon.svg",
 };
 

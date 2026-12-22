@@ -1,107 +1,119 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Store, Users } from "lucide-react";
+import { useState } from "react";
+import { api, errorText, logout, useSession } from "@/lib/client";
 import ThemeToggle from "@/components/ThemeToggle";
-import { Brand, Loading, Notice } from "@/components/ui";
-import { api, errorText, homeFor, RequestError, useLoad, useSession } from "@/lib/client";
-import type { Role } from "@/lib/types";
 
-/** The single way in: staff by name (admins add a code), stores by store and code. */
-export default function LoginPage() {
-  const router = useRouter();
-  const { session, season, ready } = useSession();
-  const stores = useLoad<{ stores: { id: string; name: string }[] }>("/api/auth/store");
-  const [as, setAs] = useState<"team" | "store">("team");
+export default function HomePage() {
+  const { session, error: loadError } = useSession();
+  const user = session?.user;
   const [name, setName] = useState("");
-  const [storeId, setStoreId] = useState("");
-  const [code, setCode] = useState("");
-  const [needsCode, setNeedsCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const router = useRouter();
 
-  useEffect(() => {
-    if (session) router.replace(homeFor(session.role));
-  }, [session, router]);
-
-  async function signIn(path: string, body: unknown) {
+  async function login(asName: string | null) {
     setBusy(true);
     setError("");
     try {
-      const { role } = await api<{ role: Role }>(path, "POST", body);
-      router.push(homeFor(role));
+      await api("/api/auth/login", "POST", { name: asName || "" });
+      router.push("/rate");
     } catch (e) {
-      // The first refusal only reveals the code field, so it is not shown as an error.
-      const asksForCode = e instanceof RequestError && !!e.data.needsCode;
-      if (asksForCode) setNeedsCode(true);
-      if (!asksForCode || code) setError(errorText(e));
+      setError(errorText(e));
       setBusy(false);
     }
   }
 
-  function choose(next: typeof as) {
-    setAs(next);
-    setCode("");
-    setError("");
-    setNeedsCode(false);
+  if (!session && !loadError) return <main className="min-h-screen" />;
+
+  if (user) {
+    return (
+      <main className="min-h-screen flex items-center justify-center p-6 relative">
+        <div className="absolute top-4 left-4">
+          <ThemeToggle />
+        </div>
+        <div className="w-full max-w-sm text-center space-y-4">
+          <p className="text-muted">מחובר בשם</p>
+          <p className="text-2xl font-bold">{user.name}</p>
+          <Link
+            href="/rate"
+            className="block w-full rounded-xl bg-accent py-3.5 font-semibold text-white active:scale-[0.98] transition"
+          >
+            המשך לדירוג
+          </Link>
+          <Link href="/shop" className="block w-full rounded-xl border border-border bg-surface py-3.5 font-semibold">
+            להזמנה (עם קוד סניף)
+          </Link>
+          <button onClick={() => void logout()} className="w-full py-3 text-muted">
+            התנתק
+          </button>
+        </div>
+      </main>
+    );
   }
 
-  if (!ready || session) return <Loading />;
-  const tab = (id: typeof as, label: string, sub: string, Icon: typeof Store) => (
-    <button type="button" aria-pressed={as === id} onClick={() => choose(id)}
-      className={`card p-4 text-right cursor-pointer transition ${as === id ? "!border-accent ring-1 ring-accent" : "hover:border-muted"}`}>
-      <Icon size={22} className={as === id ? "text-accent" : "text-muted"} />
-      <span className="block font-semibold mt-3">{label}</span>
-      <span className="block text-xs text-muted mt-0.5">{sub}</span>
-    </button>
-  );
-
   return (
-    <main className="min-h-screen flex flex-col p-5">
-      <div className="flex justify-between items-center"><Brand /><ThemeToggle /></div>
-      <div className="flex-1 grid place-items-center py-8">
-        <div className="w-full max-w-md space-y-6">
-          <div>
-            <h1 className="text-3xl font-extrabold">{season?.name}</h1>
-            <p className="text-muted mt-1.5">דירוג הקולקציה והזמנות הזכיינים</p>
+    <main className="min-h-screen flex items-center justify-center p-6 relative">
+      <div className="absolute top-4 left-4">
+        <ThemeToggle />
+      </div>
+      <div className="w-full max-w-sm space-y-8">
+        <div className="text-center space-y-2">
+          <div className="mx-auto w-16 h-16 rounded-2xl bg-accent flex items-center justify-center text-3xl mb-4">
+            👟
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            {tab("team", "צוות", "דירוג וניהול", Users)}
-            {tab("store", "חנות זכיין", "הזמנת קולקציה", Store)}
-          </div>
-
-          {as === "team" ? (
-            <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void signIn("/api/auth/login", { name, code }); }}>
-              <label className="label"><span>השם שלך</span>
-                <input className="input" value={name} autoComplete="username" maxLength={80} onChange={(e) => { setName(e.target.value); setNeedsCode(false); setCode(""); }} />
-              </label>
-              {needsCode && (
-                <label className="label"><span>קוד מנהל</span>
-                  <input className="input" type="password" value={code} autoFocus autoComplete="current-password" onChange={(e) => setCode(e.target.value)} />
-                </label>
-              )}
-              {error && <Notice>{error}</Notice>}
-              <button className="btn btn-primary w-full min-h-12" disabled={busy || !name.trim() || (needsCode && !code)}>כניסה</button>
-              <button type="button" className="btn w-full" disabled={busy} onClick={() => void signIn("/api/auth/login", { name: "" })}>דירוג אנונימי</button>
-            </form>
-          ) : (
-            <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void signIn("/api/auth/store", { storeId, code }); }}>
-              <label className="label"><span>החנות</span>
-                <select className="input" value={storeId} onChange={(e) => setStoreId(e.target.value)}>
-                  <option value="">בחרו חנות</option>
-                  {stores.data?.stores.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-                </select>
-              </label>
-              <label className="label"><span>קוד כניסה</span>
-                <input className="input" type="password" value={code} autoComplete="current-password" onChange={(e) => setCode(e.target.value)} />
-              </label>
-              {stores.data?.stores.length === 0 && <Notice type="info">עדיין לא הוגדרו חנויות. פנו למנהל.</Notice>}
-              {(error || stores.error) && <Notice>{error || stores.error}</Notice>}
-              <button className="btn btn-primary w-full min-h-12" disabled={busy || !storeId || !code}>כניסה להזמנה</button>
-            </form>
-          )}
+          <h1 className="text-3xl font-extrabold tracking-tight">RateIt</h1>
+          <p className="text-muted">מדרגים את הדגמים ומקבלים טיוטת הזמנה</p>
         </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (name.trim()) login(name.trim());
+          }}
+          className="space-y-3"
+        >
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="השם שלך"
+            aria-label="השם שלך"
+            maxLength={80}
+            className="w-full rounded-xl bg-surface border border-border px-4 py-3.5 text-lg outline-none focus:border-accent transition"
+            autoFocus
+          />
+          {(error || loadError) && <p className="text-danger text-sm">{error || loadError}</p>}
+          <button
+            type="submit"
+            disabled={busy || !name.trim()}
+            className="w-full rounded-xl bg-accent py-3.5 font-semibold text-white disabled:opacity-40 active:scale-[0.98] transition"
+          >
+            התחברות
+          </button>
+        </form>
+
+        <div className="flex items-center gap-3">
+          <div className="h-px flex-1 bg-border" />
+          <span className="text-muted text-sm">או</span>
+          <div className="h-px flex-1 bg-border" />
+        </div>
+
+        <button
+          onClick={() => login(null)}
+          disabled={busy}
+          className="w-full rounded-xl border border-border py-3.5 font-medium text-muted active:scale-[0.98] transition"
+        >
+          המשך כאנונימי
+        </button>
+
+        <p className="text-center text-sm text-muted">
+          רוצים להזמין בלי לדרג?{" "}
+          <Link href="/shop" className="text-foreground font-medium underline underline-offset-4">
+            ישר להזמנה, עם קוד סניף
+          </Link>
+        </p>
       </div>
     </main>
   );

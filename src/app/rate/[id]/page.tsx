@@ -1,112 +1,182 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Empty, Notice, Photo, Progress } from "@/components/ui";
-import { LEVELS, type Level } from "@/lib/levels";
-import RateBar from "../RateBar";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import DepthPhoto from "@/components/DepthPhoto";
+import type { Level } from "@/lib/levels";
 import { useRate } from "../RateContext";
+import ThemeToggle from "@/components/ThemeToggle";
 
-export default function RateModelPage() {
-  const { id } = useParams<{ id: string }>();
+const SCORES = [
+  { value: 1, label: "לא להביא", detail: undefined, className: "lvl-1 lvl-solid" },
+  { value: 2, label: "להביא", detail: "בלי השלמות", className: "lvl-2 lvl-solid" },
+  { value: 3, label: "דגם טוב", detail: "2 קרטונים", className: "lvl-3 lvl-solid" },
+  { value: 4, label: "דגם מצוין", detail: "להביא הרבה", className: "lvl-4 lvl-solid" },
+] as const;
+
+export default function RateDetailPage() {
+  const { session, models, rated: ratedCount, season, setLastId, rate: save, error } = useRate();
   const router = useRouter();
-  const { models, rated, rate, season, setLastId, error } = useRate();
-  const [photo, setPhoto] = useState(0);
+  const params = useParams<{ id: string }>();
+
+  const [imageIdx, setImageIdx] = useState(0);
   const [saving, setSaving] = useState(false);
-  const advance = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const advanceTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const index = models.findIndex((m) => m.id === id);
-  const model = models[index];
-  const prevId = models[index - 1]?.id;
-  const nextId = models[index + 1]?.id;
+  function clearPendingAdvance() {
+    if (advanceTimeout.current) {
+      clearTimeout(advanceTimeout.current);
+      advanceTimeout.current = null;
+    }
+  }
 
-  const go = useCallback((to?: string) => {
-    if (advance.current) clearTimeout(advance.current);
-    router.push(to ? `/rate/${to}` : "/rate");
-  }, [router]);
+  useEffect(() => clearPendingAdvance, []);
 
+  const index = useMemo(
+    () => models.findIndex((m) => m.id === params.id),
+    [models, params.id]
+  );
+  const current = index >= 0 ? models[index] : null;
+
+  const currentId = current?.id;
   useEffect(() => {
-    if (model) setLastId(model.id);
-  }, [model, setLastId]);
-  useEffect(() => () => { if (advance.current) clearTimeout(advance.current); }, []);
+    if (currentId) setLastId(currentId);
+  }, [currentId, setLastId]);
 
-  const choose = useCallback(async (score: Level) => {
-    if (!model || saving || !season.ratingOpen) return;
-    if (advance.current) clearTimeout(advance.current);
-    setSaving(true);
-    const clearing = model.myRating === score;
-    const saved = await rate(model.id, clearing ? null : score);
-    setSaving(false);
-    // Leave the choice visible for a moment before moving on.
-    if (saved && !clearing) advance.current = setTimeout(() => go(nextId), 350);
-  }, [model, saving, season.ratingOpen, rate, go, nextId]);
+  const goNext = useCallback(() => {
+    clearPendingAdvance();
+    if (index < 0) return;
+    if (index < models.length - 1) {
+      router.push(`/rate/${models[index + 1].id}`);
+    } else {
+      router.push("/rate");
+    }
+  }, [models, index, router]);
+
+  const goPrev = useCallback(() => {
+    clearPendingAdvance();
+    if (index <= 0) return;
+    router.push(`/rate/${models[index - 1].id}`);
+  }, [models, index, router]);
+
+  const rate = useCallback(
+    async (score: Level) => {
+      if (!current || saving || !season.open) return;
+      clearPendingAdvance();
+      setSaving(true);
+      const clearing = current.myRating === score;
+      const saved = await save(current.id, clearing ? null : score);
+      setSaving(false);
+      if (saved && !clearing) advanceTimeout.current = setTimeout(goNext, 350);
+    },
+    [current, saving, season.open, save, goNext]
+  );
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (/^[1-4]$/.test(e.key)) void choose(Number(e.key) as Level);
-      else if (e.key === "ArrowLeft") go(nextId);
-      else if (e.key === "ArrowRight" && prevId) go(prevId);
+      if (["1", "2", "3", "4"].includes(e.key)) {
+        void rate(Number(e.key) as Level);
+      } else if (e.key === "ArrowLeft") {
+        goNext();
+      } else if (e.key === "ArrowRight") {
+        goPrev();
+      }
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [choose, go, nextId, prevId]);
+  }, [rate, goNext, goPrev]);
 
-  if (!model) return <><RateBar here="model" /><Empty title="הדגם לא נמצא" /></>;
+  if (!current) {
+    return (
+      <main className="min-h-screen flex items-center justify-center p-6 text-center">
+        <p className="text-muted">דגם לא נמצא</p>
+      </main>
+    );
+  }
 
   return (
-    <>
-      <RateBar here="model" />
-      <main className="max-w-5xl mx-auto p-4 pb-10 space-y-4">
-        <div className="flex items-center gap-3 text-xs text-muted">
-          <span className="whitespace-nowrap">{index + 1} מתוך {models.length}</span>
-          <div className="flex-1"><Progress value={rated} total={models.length} label="התקדמות הדירוג" /></div>
-          <span className="whitespace-nowrap">{rated} דורגו</span>
+    <main className="min-h-screen flex flex-col">
+      <header className="flex items-center justify-between px-4 py-3 border-b border-border">
+        <button onClick={() => router.push("/rate")} className="text-muted text-sm">
+          → בית
+        </button>
+        <span className="text-sm text-muted">
+          {ratedCount} מתוך {models.length} דורגו
+        </span>
+        <div className="flex items-center gap-2">
+          <span className="text-sm font-medium truncate max-w-[100px]">{session.user?.name}</span>
+          <ThemeToggle />
         </div>
-        <div className="grid md:grid-cols-2 gap-5 md:gap-8 md:items-center">
-          <div>
-            <Photo file={model.images[photo] ?? model.images[0]} alt={model.name} className="w-full aspect-[4/3] md:aspect-square rounded-2xl border border-border" />
-            {model.images.length > 1 && (
-              <div className="flex gap-2 mt-2 overflow-x-auto no-scrollbar">
-                {model.images.map((f, i) => (
-                  <button key={f} onClick={() => setPhoto(i)} aria-label={`תמונה ${i + 1}`} aria-pressed={i === photo}
-                    className={`shrink-0 rounded-lg overflow-hidden border-2 cursor-pointer ${i === photo ? "border-accent" : "border-border"}`}>
-                    <Photo file={f} alt="" className="w-14 h-14" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="space-y-4">
-            <div>
-              <h1 className="text-xl md:text-2xl font-bold">{model.name}</h1>
-              <p className="text-sm text-muted mt-1">
-                {[model.brand, model.category, model.gender, model.sizes && `מידות ${model.sizes}`].filter(Boolean).join(" · ")}
-                {model.sku && <> <bdi className="whitespace-nowrap">({model.sku})</bdi></>}
-              </p>
-              {model.notes && <p className="text-sm mt-2">{model.notes}</p>}
-            </div>
-            {error && <Notice>{error}</Notice>}
-            {!season.ratingOpen && <Notice type="info">שלב הדירוג הסתיים.</Notice>}
-            <div className="grid grid-cols-2 gap-2.5">
-              {LEVELS.map((l) => (
-                <button key={l.value} onClick={() => void choose(l.value)} disabled={saving || !season.ratingOpen} aria-pressed={model.myRating === l.value}
-                  className={`lvl-${l.value} rounded-2xl border p-3.5 text-right transition cursor-pointer active:scale-[0.98] disabled:cursor-default ${model.myRating === l.value ? "lvl-solid" : "bg-surface border-border hover:border-[var(--lvl)]"}`}>
-                  <span className="text-2xl font-extrabold" style={model.myRating === l.value ? undefined : { color: "var(--lvl)" }}>{l.value}</span>
-                  <span className="block font-semibold mt-1">{l.label}</span>
-                  <span className="block text-xs opacity-80">{l.detail}</span>
-                </button>
+      </header>
+
+      <div className="flex-1 flex flex-col px-4 py-4 max-w-md w-full mx-auto">
+        <div className="relative aspect-square w-full rounded-2xl bg-white overflow-hidden border border-border mb-4">
+          <DepthPhoto file={current.images[imageIdx]} alt={current.name} />
+
+          {current.images.length > 1 && (
+            <div className="absolute bottom-3 inset-x-0 flex pointer-events-none justify-center gap-1.5">
+              {current.images.map((_, i) => (
+                <button
+                  key={i}
+                  onClick={() => setImageIdx(i)}
+                  aria-label={`תמונה ${i + 1}`}
+                  className={`pointer-events-auto h-2 w-2 rounded-full transition ${
+                    i === imageIdx ? "bg-accent w-6" : "bg-black/15"
+                  }`}
+                />
               ))}
             </div>
-            <div className="grid grid-cols-2 gap-2.5">
-              <button className="btn" disabled={!prevId} onClick={() => go(prevId)}><ChevronRight size={18} /> הקודם</button>
-              <button className="btn" onClick={() => go(nextId)}>{nextId ? (model.myRating ? "הבא" : "דילוג") : "סיום"} <ChevronLeft size={18} /></button>
-            </div>
-            <p className="hidden md:block text-xs text-muted">מקלדת: 1 עד 4 לדירוג, חצים למעבר. לחיצה חוזרת על ציון מבטלת אותו.</p>
-          </div>
+          )}
         </div>
-      </main>
-    </>
+
+        <div className="text-center mb-5 space-y-1">
+          <h1 className="text-xl font-bold">{current.name}</h1>
+          <p className="text-muted text-sm">
+            {[current.brand, current.category, current.sku].filter(Boolean).join(" · ")}
+          </p>
+          {current.notes && <p className="text-muted text-sm pt-1">{current.notes}</p>}
+        </div>
+
+        {error && <p className="text-danger text-sm text-center mb-2">{error}</p>}
+        {!season.open && <p className="text-muted text-sm text-center mb-2">הדירוג סגור כרגע</p>}
+        <div className="grid grid-cols-2 gap-2">
+          {SCORES.map((s) => (
+            <button
+              key={s.value}
+              disabled={saving || !season.open}
+              aria-pressed={current.myRating === s.value}
+              onClick={() => rate(s.value)}
+              className={`rounded-xl py-4 px-2 font-semibold transition active:scale-[0.97] disabled:opacity-50 ${
+                current.myRating === s.value ? s.className : "bg-surface-2 text-foreground border border-border"
+              }`}
+            >
+              <span className="block text-lg leading-none">{s.value}</span>
+              <span className="block text-sm mt-1.5">{s.label}</span>
+              {s.detail && <span className="block text-xs opacity-80 mt-0.5">{s.detail}</span>}
+            </button>
+          ))}
+        </div>
+        <p className="text-center text-muted text-xs mt-2">
+          אפשר להקיש 1-4 במקלדת, חצים לניווט, ולחיצה חוזרת על אותו ציון מבטלת אותו
+        </p>
+
+        <div className="mt-6 grid grid-cols-2 gap-3">
+          <button
+            onClick={goPrev}
+            disabled={index === 0}
+            className="rounded-xl border border-border py-3.5 font-medium text-muted disabled:opacity-40 active:scale-[0.98] transition"
+          >
+            → הקודם
+          </button>
+          <button
+            onClick={goNext}
+            className="rounded-xl border border-border py-3.5 font-medium text-muted active:scale-[0.98] transition"
+          >
+            {index === models.length - 1 ? "סיום" : current.myRating !== null ? "הבא ←" : "דלג ←"}
+          </button>
+        </div>
+      </div>
+    </main>
   );
 }
