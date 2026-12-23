@@ -109,7 +109,7 @@ export default function RateHomePage() {
 
   function continueRating() {
     const target = user?.last_model_id || firstUnratedId || models?.[0]?.id;
-    if (target) router.push(`/rate/${target}`);
+    if (target) router.push(`/rate/item?id=${target}`);
   }
 
   if (loading || !user || models === null) {
@@ -241,12 +241,13 @@ export default function RateHomePage() {
           {filtered.map((m) => (
             <button
               key={m.id}
-              onClick={() => router.push(`/rate/${m.id}`)}
+              onClick={() => router.push(`/rate/item?id=${m.id}`)}
               className="text-right bg-surface border border-border rounded-xl overflow-hidden active:scale-[0.98] transition"
             >
               <div className="relative aspect-square w-full bg-white">
                 {m.images[0] ? (
                   <img
+                    loading="lazy"
                     src={`/api/files/${m.images[0]}`}
                     alt={m.name}
                     className="w-full h-full object-contain p-2"

@@ -244,12 +244,13 @@ export default function MySummaryPage() {
               {items.map((r) => (
                 <button
                   key={r.modelId}
-                  onClick={() => router.push(`/rate/${r.modelId}`)}
+                  onClick={() => router.push(`/rate/item?id=${r.modelId}`)}
                   className="w-full flex items-center gap-3 bg-surface border border-border rounded-xl p-2.5 text-right active:scale-[0.98] transition"
                 >
                   <div className="w-12 h-12 rounded-lg bg-white border border-border overflow-hidden flex items-center justify-center shrink-0">
                     {r.image ? (
                       <img
+                        loading="lazy"
                         src={`/api/files/${r.image}`}
                         alt={r.modelName}
                         className="w-full h-full object-contain p-0.5"

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { parseJsonResponse } from "@/lib/fetchJson";
+import { importModels } from "@/lib/modelImport";
 
 interface ModelRow {
   id: string;
@@ -54,12 +54,7 @@ export default function ModelsTab() {
     setImportBusy(true);
     setImportMsg("");
     try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/api/models/import", { method: "POST", body: fd });
-      const { ok, data } = await parseJsonResponse<{ created: number; updated: number; total: number }>(res);
-      if (!ok) throw new Error((data as { error?: string }).error || "שגיאה בייבוא");
-      const d = data as { created: number; updated: number; total: number };
+      const d = await importModels(file);
       setImportMsg(`נוספו ${d.created} דגמים, עודכנו ${d.updated} מתוך ${d.total}`);
       load();
     } catch (err) {
@@ -139,7 +134,7 @@ export default function ModelsTab() {
           >
             <div className="w-12 h-12 rounded-lg bg-surface-2 overflow-hidden flex items-center justify-center shrink-0">
               {m.images[0] ? (
-                <img src={`/api/files/${m.images[0]}`} className="w-full h-full object-cover" alt="" />
+                <img loading="lazy" src={`/api/files/${m.images[0]}`} className="w-full h-full object-cover" alt="" />
               ) : (
                 <span className="text-xl">👟</span>
               )}

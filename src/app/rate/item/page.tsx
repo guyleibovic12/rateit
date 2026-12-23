@@ -1,7 +1,7 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUser } from "@/lib/useUser";
 import ThemeToggle from "@/components/ThemeToggle";
 
@@ -24,9 +24,17 @@ const SCORES = [
 ] as const;
 
 export default function RateDetailPage() {
+  return (
+    <Suspense fallback={null}>
+      <RateDetail />
+    </Suspense>
+  );
+}
+
+function RateDetail() {
   const { user, loading } = useUser();
   const router = useRouter();
-  const params = useParams<{ id: string }>();
+  const modelId = useSearchParams().get("id");
 
   const [models, setModels] = useState<ModelWithImages[] | null>(null);
   const [imageIdx, setImageIdx] = useState(0);
@@ -53,8 +61,8 @@ export default function RateDetailPage() {
   }, [user?.id]);
 
   const index = useMemo(
-    () => (models ? models.findIndex((m) => m.id === params.id) : -1),
-    [models, params.id]
+    () => (models ? models.findIndex((m) => m.id === modelId) : -1),
+    [models, modelId]
   );
   const current = index >= 0 && models ? models[index] : null;
 
@@ -74,7 +82,7 @@ export default function RateDetailPage() {
     clearPendingAdvance();
     if (!models || index < 0) return;
     if (index < models.length - 1) {
-      router.push(`/rate/${models[index + 1].id}`);
+      router.push(`/rate/item?id=${models[index + 1].id}`);
     } else {
       router.push("/rate");
     }
@@ -83,7 +91,7 @@ export default function RateDetailPage() {
   const goPrev = useCallback(() => {
     clearPendingAdvance();
     if (!models || index <= 0) return;
-    router.push(`/rate/${models[index - 1].id}`);
+    router.push(`/rate/item?id=${models[index - 1].id}`);
   }, [models, index, router]);
 
   const rate = useCallback(

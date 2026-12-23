@@ -3,27 +3,27 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "npm run build && npm run db:local && wrangler dev",
     "build": "next build",
-    "start": "next start",
-    "lint": "eslint"
+    "typecheck": "tsc --noEmit && tsc -p worker",
+    "lint": "eslint",
+    "db:local": "wrangler d1 migrations apply rateit --local",
+    "db:remote": "wrangler d1 migrations apply rateit --remote",
+    "deploy": "npm run build && npm run db:remote && wrangler deploy"
   },
   "dependencies": {
-    "adm-zip": "^0.6.1",
-    "better-sqlite3": "^13.0.3",
-    "date-fns": "^4.4.0",
+    "@zip.js/zip.js": "^2.28.1",
+    "hono": "^5.0.5",
     "next": "^16.5.3",
     "papaparse": "^5.7.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "xlsx": "^0.18.5",
-    "zod": "^4.6.5"
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@tailwindcss/turbopack": "^4",
-    "@types/adm-zip": "^0.5.8",
-    "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^20",
     "@types/papaparse": "^5.5.2",
     "@types/react": "^19",
@@ -31,6 +31,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.0",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "wrangler": "^4.177.0"
   }
 }

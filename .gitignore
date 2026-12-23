@@ -24,7 +24,10 @@
 .DS_Store
 *.pem
 
-# app data (sqlite db + uploaded images)
+# local Cloudflare state (D1 database + R2 images)
+/.wrangler/
+
+# app data left over from the self-hosted version on main
 /data
 /uploads
 
