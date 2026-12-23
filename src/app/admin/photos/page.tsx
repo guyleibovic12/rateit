@@ -5,6 +5,7 @@ import { FileArchive, FolderOpen, Images, Trash2 } from "lucide-react";
 import { Choice, Empty, Loading, Notice, PageTitle, Photo, Progress, SearchBox, Stat } from "@/components/ui";
 import { api, errorText, many, matches, useLoad } from "@/lib/client";
 import { isImageName, MAX_IMAGE_SIZE } from "@/lib/photo-rules";
+import { shrinkPhoto } from "@/lib/shrink";
 import { readZip } from "@/lib/zip";
 import type { ModelImage } from "@/lib/types";
 
@@ -67,7 +68,7 @@ export default function PhotosPage() {
       setProgress({ text: `מעלה ${item.name}`, done: i, total: queue.length });
       if (!isImageName(item.name)) { sum.skipped++; continue; }
       try {
-        const file = await item.read();
+        const file = await shrinkPhoto(await item.read());
         if (file.size > MAX_IMAGE_SIZE) { sum.skipped++; continue; }
         if (batch.length >= BATCH || bytes + file.size > BATCH_BYTES) await send();
         batch.push(file);

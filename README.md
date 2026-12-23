@@ -33,7 +33,7 @@
 
 ## ניהול (`/admin`)
 
-אין אליו קישור מהמסכים של המשתמשים. נכנסים עם שם מתוך `ADMIN_USERNAMES` והקוד `ADMIN_CODE`. בסביבת production הכניסה חסומה עד שמגדירים קוד.
+אין אליו קישור מהמסכים של המשתמשים. נכנסים עם שם מתוך `ADMIN_USERNAMES` והקוד `ADMIN_CODE`. הכניסה חסומה עד שמגדירים קוד.
 
 - **העונה:** פתיחה וסגירה, תאריך אחרון, הגדרות הטיוטה ומה עוד חסר.
 - **סינון לפי פרמטר 22:** במסך הקטלוג בוחרים, למשל, "רק חרדי", ורק הדגמים האלה מוצגים לדירוג ולהזמנה. הערכים נקלטים מעמודת פרמטר 22 בכרטיס הפריט.
@@ -58,9 +58,12 @@
 
 ## טכנולוגיה
 
-Next.js 16 (App Router, TypeScript), Tailwind CSS v4, SQLite (`better-sqlite3`). התמונות נשמרות בדיסק ומוגשות רק למחוברים.
+Worker אחד ב-Cloudflare שמכיל הכל: המסכים (Next.js 16, קבצים סטטיים), ה-API, מסד הנתונים והתמונות. הנתונים נשמרים ב-Durable Object עם SQLite, שנוצר לבד בפריסה הראשונה. אין צורך להקים D1, R2 או שרת.
 
 ```
+cloudflare/
+  worker.ts         ה-Worker: ניתוב, מסד הנתונים והתמונות
+  deploy.mjs        npm run deploy
 src/
   app/
     page.tsx        כניסה
@@ -74,6 +77,7 @@ src/
     schema.ts       סכמה ושדרוג
     files.ts        שמירת התמונות
     zip.ts          קריאת ZIP בדפדפן
+    shrink.ts       הקטנת תמונות כבדות לפני ההעלאה
     auth.ts         כניסה ו-session: אדם, סניף או שניהם
     season.ts       מה פתוח, עד מתי, והגדרות הטיוטה
     levels.ts       סולם הדירוג
@@ -82,68 +86,34 @@ src/
     spreadsheet.ts  קריאה וכתיבה של Excel/CSV
 ```
 
-## שדרוג ממסד נתונים קיים
+## פריסה
 
-מסד נתונים של RateIt משתדרג לבד בהפעלה הראשונה: דגמים, תמונות, מדרגים ודירוגים נשמרים, והדירוג וההזמנות פתוחים. מדרגים מחוברים נשארים מחוברים, ומנהלים נכנסים ב-`/admin` עם הקוד. נתונים ממערכת ההזמנות הישנה (Cloudflare D1) לא עוברים אוטומטית: מייבאים שוב את הקטלוג ומגדירים את הסניפים.
+צריך Node.js 22 ומעלה וחשבון Cloudflare (גם חינמי).
+
+```bash
+npm install
+npx wrangler login    # פעם אחת: נפתח דפדפן ומאשרים
+npm run deploy
+```
+
+בסוף מודפסים הכתובת של האפליקציה, ובפעם הראשונה גם הקוד ל-`/admin`. שם המנהל הוא `arik_admin`. לשינוי: `ADMIN_USERNAMES` בקובץ `wrangler.jsonc`, ופריסה מחדש. לשינוי הקוד: `npx wrangler secret put ADMIN_CODE`.
+
+עדכון גרסה הוא שוב `npm run deploy`. הנתונים נשמרים.
+
+**בלי מחשב, ישירות מ-GitHub:** ב-Cloudflare בוחרים Workers & Pages, Create, Import a repository, ואת הבראנץ' `claude/unified-rateit-papaya-workers`. שם ה-Worker חייב להיות `rateit-papaya`. פקודת הפריסה היא `npx wrangler deploy`, ושדה פקודת הבנייה נשאר ריק. אחרי הפריסה הראשונה מוסיפים ב-Settings, Variables and Secrets סוד בשם `ADMIN_CODE`.
+
+**דומיין משלך:** ב-Worker, תחת Settings, Domains & Routes.
+
+## מגבלות התוכנית החינמית
+
+1GB לנתונים ולתמונות, ו-100,000 בקשות ביום. לכן תמונות כבדות מוקטנות לבד בזמן ההעלאה. מעבר לזה צריך את התוכנית בתשלום של Workers.
+
+**מחיקת ה-Worker ב-Cloudflare מוחקת גם את כל הנתונים והתמונות.**
 
 ## הרצה מקומית
 
 ```bash
 npm install
-cp .env.example .env.local   # ולערוך ADMIN_USERNAMES ו-ADMIN_CODE
+echo "ADMIN_CODE=1234" > .dev.vars
 npm run dev
 ```
-
-האפליקציה תרוץ על http://localhost:3000
-
-## הרצה עם Docker
-
-```bash
-cp .env.example .env   # ולהגדיר בו ADMIN_CODE
-docker compose up -d --build
-```
-
-הנתונים (DB + תמונות) נשמרים ב-volume בשם `rateit_data`, כך שהם שורדים restart/rebuild.
-
-## פריסה על שרת (Proxmox / VM / כל שרת עם Docker) + Cloudflare Tunnel
-
-הדרך המומלצת (ברירת מחדל): **cloudflared כשירות מערכת native** (לא container) שמתחבר ל-`localhost:3000`. הפורט של האפליקציה נשאר קשור ל-`127.0.0.1` בלבד — שום דבר לא נחשף ברשת מלבד דרך הטאנל.
-
-```bash
-# על השרת (למשל VM/LXC ב-Proxmox), עם Docker + docker compose מותקנים מראש:
-git clone <repo-url> rateit && cd rateit
-./scripts/deploy-proxmox.sh
-```
-
-הסקריפט (`scripts/deploy-proxmox.sh`) עושה הכל אוטומטית:
-1. מתקין `cloudflared` (apt repo של Cloudflare) אם חסר
-2. `cloudflared tunnel login` — **הצעד היחיד שדורש אינטראקציה**: נפתח קישור, מאשרים בדפדפן מול חשבון ה-Cloudflare ובוחרים את הדומיין `guyleibo.tech`
-3. יוצר טאנל בשם `rateit` (אם לא קיים כבר)
-4. כותב `/etc/cloudflared/config.yml` עם ingress rule ל-`rateit.guyleibo.tech` → `http://localhost:3000`
-5. `cloudflared tunnel route dns` — יוצר את רשומת ה-DNS אוטומטית
-6. מתקין את `cloudflared` כ-systemd service (עולה אוטומטית אחרי reboot)
-7. יוצר `.env` מ-`.env.example` (עם `ADMIN_USERNAMES=arik_admin`, `NEXT_PUBLIC_GA_MEASUREMENT_ID=G-4CHYG42M2R`) אם לא קיים, ומייצר `ADMIN_CODE` אם חסר
-8. `docker compose up -d --build` — מרים את האפליקציה
-
-בסיום: האפליקציה זמינה ב-**https://rateit.guyleibo.tech**
-
-אפשר להריץ את הסקריפט שוב בבטחה (idempotent) — הוא מדלג על שלבים שכבר בוצעו.
-
-### חלופה: cloudflared כ-container
-
-אם עדיף טאנל בתוך Docker במקום systemd service, יש שירות `cloudflared` מוכן ב-`docker-compose.yml` תחת profile נפרד (לא עולה כברירת מחדל):
-1. ב-Cloudflare Zero Trust Dashboard: Networks → Tunnels → Create a tunnel → Cloudflared → Docker, מעתיקים את ה-`--token`
-2. שמים ב-`.env` בתור `CLOUDFLARE_TUNNEL_TOKEN`
-3. בלשונית Public Hostname של הטאנל: Service = `http://rateit:3000` (שם השירות ברשת ה-Docker, לא localhost)
-4. `docker compose --profile docker-tunnel up -d --build`
-
-## משתני סביבה
-
-| משתנה | ברירת מחדל | תיאור |
-|---|---|---|
-| `PORT` | `3000` | פורט השרת |
-| `DATA_DIR` | `./data` | תיקייה לקובץ ה-DB ולתמונות שהועלו |
-| `ADMIN_USERNAMES` | (ריק) | רשימת שמות משתמש (מופרדים בפסיק, לא תלוי רישיות) שמורשים להיכנס ל-`/admin` |
-| `ADMIN_CODE` | (ריק) | הקוד שמנהל מקליד בנוסף לשם. חובה ב-production |
-| `NEXT_PUBLIC_GA_MEASUREMENT_ID` | (ריק) | מזהה Google Analytics 4 (`G-XXXXXXXXXX`). נטמע בזמן build — שינוי דורש `docker compose build` מחדש |
-| `CLOUDFLARE_TUNNEL_TOKEN` | (ריק) | טוקן החיבור של ה-Tunnel מ-Cloudflare Zero Trust, לשירות ה-`cloudflared` |

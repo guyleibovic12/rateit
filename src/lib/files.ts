@@ -1,18 +1,22 @@
-// Where photos are kept: a folder on the server's disk.
-import fs from "node:fs/promises";
-import path from "node:path";
-import { uploadsDir } from "./db";
+// Where photos are kept: in the Durable Object's database, cut into parts because
+// a single row is limited in size.
+import { db } from "./db";
 
-export const saveFile = (name: string, data: Uint8Array) => fs.writeFile(path.join(uploadsDir, name), data);
-export const deleteFile = (name: string) => fs.unlink(path.join(uploadsDir, name)).catch(() => {});
+const PART = 1_500_000;
+
+export async function saveFile(name: string, data: Uint8Array) {
+  const add = db.prepare(`INSERT INTO files (name, part, data) VALUES (?, ?, ?)`);
+  db.transaction(() => {
+    for (let part = 0; part * PART < data.length; part++) add.run(name, part, data.slice(part * PART, (part + 1) * PART));
+  })();
+}
+
+export async function deleteFile(name: string) {
+  db.prepare(`DELETE FROM files WHERE name = ?`).run(name);
+}
 
 /** The file's bytes, or null when there is no such file. */
 export async function readFile(name: string): Promise<Uint8Array<ArrayBuffer> | null> {
-  if (name.includes("..") || /[\\/]/.test(name)) return null;
-  try {
-    return new Uint8Array(await fs.readFile(path.join(uploadsDir, name)));
-  } catch (e) {
-    if ((e as { code?: string }).code === "ENOENT") return null;
-    throw e;
-  }
+  const parts = db.prepare(`SELECT data FROM files WHERE name = ? ORDER BY part`).all(name) as { data: ArrayBuffer }[];
+  return parts.length ? new Uint8Array(await new Blob(parts.map((p) => p.data)).arrayBuffer()) : null;
 }
