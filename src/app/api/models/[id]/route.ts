@@ -1,8 +1,7 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import { bad, readJson, requireAdmin, route } from "@/lib/api-utils";
 import { handOverPhotos } from "@/lib/catalog";
-import { db, uploadsDir } from "@/lib/db";
+import { db } from "@/lib/db";
+import { deleteFile } from "@/lib/files";
 import { updateModel } from "@/lib/modelWrite";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -23,5 +22,5 @@ export const DELETE = route(async (_req: Request, { params }: Ctx) => {
     db.prepare(`DELETE FROM order_items WHERE model_id = ?`).run(id);
     db.prepare(`DELETE FROM models WHERE id = ?`).run(id);
   })();
-  for (const f of files) await fs.unlink(path.join(uploadsDir, f.filename)).catch(() => {});
+  for (const f of files) await deleteFile(f.filename);
 });

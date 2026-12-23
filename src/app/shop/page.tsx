@@ -1,5 +1,12 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { Loading } from "@/components/ui";
 import ShopScreen from "./ShopScreen";
 
-export default async function ShopPage({ searchParams }: PageProps<"/shop">) {
-  return <ShopScreen fromRatings={(await searchParams).draft === "1"} />;
+const Shop = () => <ShopScreen fromRatings={useSearchParams().get("draft") === "1"} />;
+
+export default function ShopPage() {
+  return <Suspense fallback={<Loading />}><Shop /></Suspense>;
 }

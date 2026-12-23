@@ -1,7 +1,7 @@
 "use client";
 
-import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import DepthPhoto from "@/components/DepthPhoto";
 import type { Level } from "@/lib/levels";
 import { useRate } from "../RateContext";
@@ -14,10 +14,14 @@ const SCORES = [
   { value: 4, label: "דגם מצוין", detail: "להביא הרבה", className: "lvl-4 lvl-solid" },
 ] as const;
 
-export default function RateDetailPage() {
+export default function RateModelPage() {
+  return <Suspense><RateModel /></Suspense>;
+}
+
+function RateModel() {
   const { session, models, rated: ratedCount, season, setLastId, rate: save, error } = useRate();
   const router = useRouter();
-  const params = useParams<{ id: string }>();
+  const id = useSearchParams().get("id");
 
   const [imageIdx, setImageIdx] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -33,8 +37,8 @@ export default function RateDetailPage() {
   useEffect(() => clearPendingAdvance, []);
 
   const index = useMemo(
-    () => models.findIndex((m) => m.id === params.id),
-    [models, params.id]
+    () => models.findIndex((m) => m.id === id),
+    [models, id]
   );
   const current = index >= 0 ? models[index] : null;
 
@@ -47,7 +51,7 @@ export default function RateDetailPage() {
     clearPendingAdvance();
     if (index < 0) return;
     if (index < models.length - 1) {
-      router.push(`/rate/${models[index + 1].id}`);
+      router.push(`/rate/model?id=${models[index + 1].id}`);
     } else {
       router.push("/rate");
     }
@@ -56,7 +60,7 @@ export default function RateDetailPage() {
   const goPrev = useCallback(() => {
     clearPendingAdvance();
     if (index <= 0) return;
-    router.push(`/rate/${models[index - 1].id}`);
+    router.push(`/rate/model?id=${models[index - 1].id}`);
   }, [models, index, router]);
 
   const rate = useCallback(

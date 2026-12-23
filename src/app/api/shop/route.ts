@@ -40,18 +40,24 @@ function parseChoices(raw: unknown, items: { id: string }[]) {
   return choices;
 }
 
-/** Replaces the draft's quantities. What was suggested for each item is carried along. */
+/** Updates the draft, writing only what changed. What was suggested for each item is carried along. */
 function saveDraft(storeId: string, choices: Map<string, number>) {
-  const before = new Map(
-    [...readChoices("order_items", storeId), ...readChoices("draft_items", storeId)].map((c) => [c.id, c])
-  );
+  const draft = new Map(readChoices("draft_items", storeId).map((c) => [c.id, c]));
+  const sent = new Map(readChoices("order_items", storeId).map((c) => [c.id, c]));
   const add = db.prepare(
     `INSERT INTO draft_items (store_id, model_id, cartons, score, suggested, reason) VALUES (?, ?, ?, ?, ?, ?)`
   );
-  db.prepare(`DELETE FROM draft_items WHERE store_id = ?`).run(storeId);
+  const change = db.prepare(`UPDATE draft_items SET cartons = ? WHERE store_id = ? AND model_id = ?`);
+  const remove = db.prepare(`DELETE FROM draft_items WHERE store_id = ? AND model_id = ?`);
+  for (const id of draft.keys()) if (!choices.has(id)) remove.run(storeId, id);
   for (const [id, q] of choices) {
-    const b = before.get(id);
-    add.run(storeId, id, q, b?.score ?? null, b?.suggested ?? null, b?.reason ?? null);
+    const now = draft.get(id);
+    if (now) {
+      if (now.cartons !== q) change.run(q, storeId, id);
+      continue;
+    }
+    const s = sent.get(id);
+    add.run(storeId, id, q, s?.score ?? null, s?.suggested ?? null, s?.reason ?? null);
   }
 }
 

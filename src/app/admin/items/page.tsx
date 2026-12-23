@@ -1,6 +1,12 @@
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { Suspense } from "react";
+import { Loading } from "@/components/ui";
 import ItemsScreen from "./ItemsScreen";
 
-export default async function ItemsPage({ searchParams }: PageProps<"/admin/items">) {
-  const { show } = await searchParams;
-  return <ItemsScreen initialShow={show === "pairs" ? "pairs" : ""} />;
+const Items = () => <ItemsScreen initialShow={useSearchParams().get("show") === "pairs" ? "pairs" : ""} />;
+
+export default function ItemsPage() {
+  return <Suspense fallback={<Loading />}><Items /></Suspense>;
 }

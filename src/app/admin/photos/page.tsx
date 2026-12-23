@@ -4,12 +4,14 @@ import { useRef, useState } from "react";
 import { FileArchive, FolderOpen, Images, Trash2 } from "lucide-react";
 import { Choice, Empty, Loading, Notice, PageTitle, Photo, Progress, SearchBox, Stat } from "@/components/ui";
 import { api, errorText, many, matches, useLoad } from "@/lib/client";
+import { isImageName, MAX_IMAGE_SIZE } from "@/lib/photo-rules";
+import { readZip } from "@/lib/zip";
 import type { ModelImage } from "@/lib/types";
 
 interface ModelRow { id: string; name: string; sku: string | null; active: number; images: string[] }
 interface Result { assigned: number; unassigned: number; skipped: number }
 const BATCH = 20;
-const CHUNK = 8 * 1024 * 1024; // Cloudflare refuses requests over 100MB, so big files go in parts
+const BATCH_BYTES = 16 * 1024 * 1024;
 
 export default function PhotosPage() {
   const models = useLoad<{ models: ModelRow[] }>("/api/models?all=1");
@@ -26,49 +28,55 @@ export default function PhotosPage() {
 
   const refresh = () => Promise.all([models.reload(), images.reload()]);
 
-  async function sendBig(file: File, onPart: (fraction: number) => void): Promise<Result> {
-    const uploadId = crypto.randomUUID();
-    const total = Math.ceil(file.size / CHUNK);
-    let result = {} as Result;
-    for (let i = 0; i < total; i++) {
-      const fd = new FormData();
-      fd.append("uploadId", uploadId);
-      fd.append("chunkIndex", String(i));
-      fd.append("totalChunks", String(total));
-      fd.append("originalName", file.name);
-      if (target) fd.append("modelId", target);
-      fd.append("chunk", file.slice(i * CHUNK, (i + 1) * CHUNK), file.name);
-      result = await api<Result>("/api/images/chunk", "POST", fd);
-      onPart((i + 1) / total);
-    }
-    return result;
-  }
-
   async function upload(list: FileList | null) {
     const all = Array.from(list ?? []);
     [files, folder, zip].forEach((r) => { if (r.current) r.current.value = ""; });
-    const good = all.filter((f) => /\.(jpe?g|png|webp|gif|avif|bmp|zip)$/i.test(f.name) && !f.name.startsWith("."));
-    if (!good.length) return void (all.length && setErrors(["לא נמצאו תמונות או קובץ ZIP"]));
-    const small = good.filter((f) => f.size <= CHUNK);
-    const big = good.filter((f) => f.size > CHUNK);
-    const sum: Result = { assigned: 0, unassigned: 0, skipped: all.length - good.length };
-    const add = (r: Result) => { sum.assigned += r.assigned; sum.unassigned += r.unassigned; sum.skipped += r.skipped; };
+    const isZip = (f: File) => /\.zip$/i.test(f.name);
+    if (!all.some((f) => isZip(f) || isImageName(f.name))) return void (all.length && setErrors(["לא נמצאו תמונות או קובץ ZIP"]));
+    const sum: Result = { assigned: 0, unassigned: 0, skipped: 0 };
     const failed: string[] = [];
     setErrors([]);
     setMessage("");
-    for (let i = 0; i < small.length; i += BATCH) {
-      setProgress({ text: "מעלה תמונות", done: i, total: good.length });
-      const batch = small.slice(i, i + BATCH);
+    setProgress({ text: "קורא את הקבצים", done: 0, total: all.length });
+
+    // Files are read only when their turn comes, so a huge ZIP never fills the memory.
+    const queue: { name: string; read: () => Promise<File> }[] = [];
+    for (const f of all) {
+      if (!isZip(f)) queue.push({ name: f.name, read: async () => f });
+      else try { queue.push(...(await readZip(f))); } catch (e) { failed.push(`${f.name}: ${errorText(e)}`); }
+    }
+    let batch: File[] = [];
+    let bytes = 0;
+    async function send() {
+      if (!batch.length) return;
       const fd = new FormData();
       if (target) fd.append("modelId", target);
-      batch.forEach((f) => fd.append("files", f));
-      try { add(await api<Result>("/api/images", "POST", fd)); } catch (e) { failed.push(`${batch[0].name}${batch.length > 1 ? ` ועוד ${batch.length - 1}` : ""}: ${errorText(e)}`); }
+      batch.forEach((f) => fd.append("files", f, f.name));
+      try {
+        const r = await api<Result>("/api/images", "POST", fd);
+        sum.assigned += r.assigned;
+        sum.unassigned += r.unassigned;
+        sum.skipped += r.skipped;
+      } catch (e) {
+        failed.push(`${batch[0].name}${batch.length > 1 ? ` ועוד ${batch.length - 1}` : ""}: ${errorText(e)}`);
+      }
+      batch = [];
+      bytes = 0;
     }
-    for (const [i, f] of big.entries()) {
-      const at = small.length + i;
-      setProgress({ text: `מעלה ${f.name}`, done: at, total: good.length });
-      try { add(await sendBig(f, (p) => setProgress({ text: p === 1 ? `מעבד ${f.name}` : `מעלה ${f.name}`, done: at + p, total: good.length }))); } catch (e) { failed.push(`${f.name}: ${errorText(e)}`); }
+    for (const [i, item] of queue.entries()) {
+      setProgress({ text: `מעלה ${item.name}`, done: i, total: queue.length });
+      if (!isImageName(item.name)) { sum.skipped++; continue; }
+      try {
+        const file = await item.read();
+        if (file.size > MAX_IMAGE_SIZE) { sum.skipped++; continue; }
+        if (batch.length >= BATCH || bytes + file.size > BATCH_BYTES) await send();
+        batch.push(file);
+        bytes += file.size;
+      } catch (e) {
+        failed.push(`${item.name}: ${errorText(e)}`);
+      }
     }
+    await send();
     setProgress(null);
     setErrors(failed);
     setMessage(`שויכו לדגמים: ${sum.assigned}. ממתינות לשיוך: ${sum.unassigned}${sum.skipped ? `. דולגו (לא תמונה, או מעל 15MB): ${sum.skipped}` : ""}.`);
