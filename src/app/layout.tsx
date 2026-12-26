@@ -10,9 +10,9 @@ const rubik = Rubik({
 });
 
 export const metadata: Metadata = {
-  title: "RateIt | דירוג והזמנת הקולקציה",
+  title: "papaya | דירוג והזמנת הקולקציה",
   description: "מדרגים את הדגמים ומקבלים טיוטת הזמנה מוכנה",
-  icons: "/favicon.svg",
+  icons: { icon: "/favicon.svg", apple: "/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Logo from "@/components/Logo";
 import { Notice } from "@/components/ui";
 import { api, errorText } from "@/lib/client";
 
@@ -24,6 +25,7 @@ export default function AdminLogin({ onDone }: { onDone: () => Promise<void> }) 
   return (
     <main className="min-h-screen grid place-items-center p-5">
       <form className="w-full max-w-sm space-y-4" onSubmit={submit}>
+        <Logo className="h-9 w-auto" />
         <h1 className="text-2xl font-bold">כניסת מנהל</h1>
         <label className="label"><span>שם</span><input className="input min-h-12" autoComplete="username" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="label"><span>קוד</span><input className="input min-h-12" type="password" autoComplete="current-password" value={code} onChange={(e) => setCode(e.target.value)} /></label>

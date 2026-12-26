@@ -4,14 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertCircle, CheckCircle2, Footprints, Info, LogOut, Minus, Plus, Search, X } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import { logout } from "@/lib/client";
+import Logo from "./Logo";
 import { LEVELS, type Level } from "@/lib/levels";
 
 export function Brand({ sub }: { sub?: string }) {
   return (
     <div className="leading-none">
-      <span className="text-xl font-extrabold tracking-tight" dir="ltr">
-        RateIt<span className="text-accent">.</span>
-      </span>
+      <Logo className="h-6 w-auto" />
       {sub && <span className="block text-[11px] text-muted mt-1">{sub}</span>}
     </div>
   );
