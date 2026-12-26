@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { api, errorText, logout, useSession } from "@/lib/client";
+import Logo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
 
 export default function HomePage() {
@@ -61,10 +62,9 @@ export default function HomePage() {
       </div>
       <div className="w-full max-w-sm space-y-8">
         <div className="text-center space-y-2">
-          <div className="mx-auto w-16 h-16 rounded-2xl bg-accent flex items-center justify-center text-3xl mb-4">
-            👟
-          </div>
-          <h1 className="text-3xl font-extrabold tracking-tight">RateIt</h1>
+          <h1 className="rounded-2xl bg-[#262625] text-white px-8 py-9 mb-5">
+            <Logo className="w-full h-auto" />
+          </h1>
           <p className="text-muted">מדרגים את הדגמים ומקבלים טיוטת הזמנה</p>
         </div>
 
