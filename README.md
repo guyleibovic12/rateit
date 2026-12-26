@@ -32,9 +32,11 @@
 
 את המספרים משנים ב"הגדרות" במסך הניהול.
 
-## ניהול (`/admin`)
+## אתר הניהול
 
-אין אליו קישור מהמסכים של המשתמשים. נכנסים עם שם מתוך `ADMIN_USERNAMES` והקוד `ADMIN_CODE`. בסביבת production הכניסה חסומה עד שמגדירים קוד.
+הניהול הוא אתר נפרד, בכתובת משלו ועל אותם נתונים. באפליקציה של העובדים הוא לא קיים: לא המסכים ולא ה-API.
+
+**אין בו כניסה.** כל מי שמגיע לכתובת יכול לשנות ולמחוק הכל ולראות את כל ההזמנות. כדי לנעול אותו בלי לשנות את האפליקציה, מגדירים על הכתובת Cloudflare Access (Zero Trust, Access, Applications) עם המיילים המורשים.
 
 - **העונה:** פתיחה וסגירה, תאריך אחרון, הגדרות הטיוטה ומה עוד חסר.
 - **סינון לפי פרמטר 22:** במסך הקטלוג בוחרים, למשל, "רק חרדי", ורק הדגמים האלה מוצגים לדירוג ולהזמנה. הערכים נקלטים מעמודת פרמטר 22 בכרטיס הפריט.
@@ -44,7 +46,7 @@
 
 דגם אפשר להזמין כשהוא פעיל ומוגדר לו מספר זוגות בקרטון.
 
-**אבטחה:** סניף רואה רק את ההזמנה שלו. שם של מנהל במסך הרגיל לא נותן הרשאת ניהול. 8 ניסיונות שגויים נועלים את הכניסה ל-15 דקות. קודי הסניפים ואסימוני הכניסה נשמרים כ-hash בלבד.
+**אבטחה:** סניף רואה רק את ההזמנה שלו. 8 ניסיונות שגויים נועלים את הכניסה ל-15 דקות. קודי הסניפים ואסימוני הכניסה נשמרים כ-hash בלבד.
 
 ## קטלוג ותמונות
 
@@ -76,6 +78,8 @@ src/
     files.ts        שמירת התמונות
     zip.ts          קריאת ZIP בדפדפן
     auth.ts         כניסה ו-session: אדם, סניף או שניהם
+    site.ts         האם זה אתר הניהול או האפליקציה
+    site-pages.ts   אילו מסכים יש בכל אתר
     season.ts       מה פתוח, עד מתי, והגדרות הטיוטה
     levels.ts       סולם הדירוג
     proposal.ts     חישוב הטיוטה
@@ -85,24 +89,26 @@ src/
 
 ## שדרוג ממסד נתונים קיים
 
-מסד נתונים של RateIt משתדרג לבד בהפעלה הראשונה: דגמים, תמונות, מדרגים ודירוגים נשמרים, והדירוג וההזמנות פתוחים. מדרגים מחוברים נשארים מחוברים, ומנהלים נכנסים ב-`/admin` עם הקוד. נתונים ממערכת ההזמנות הישנה (Cloudflare D1) לא עוברים אוטומטית: מייבאים שוב את הקטלוג ומגדירים את הסניפים.
+מסד נתונים של RateIt משתדרג לבד בהפעלה הראשונה: דגמים, תמונות, מדרגים ודירוגים נשמרים, והדירוג וההזמנות פתוחים. מדרגים מחוברים נשארים מחוברים, והניהול עובר לאתר הניהול. נתונים ממערכת ההזמנות הישנה (Cloudflare D1) לא עוברים אוטומטית: מייבאים שוב את הקטלוג ומגדירים את הסניפים.
 
 ## הרצה מקומית
 
 ```bash
 npm install
-cp .env.example .env.local   # ולערוך ADMIN_USERNAMES ו-ADMIN_CODE
+cp .env.example .env.local
 npm run dev
 ```
 
-האפליקציה תרוץ על http://localhost:3000
+האפליקציה תרוץ על http://localhost:3000. אתר הניהול: `ADMIN_SITE=1 npm run dev`.
 
 ## הרצה עם Docker
 
 ```bash
-cp .env.example .env   # ולהגדיר בו ADMIN_CODE
+cp .env.example .env
 docker compose up -d --build
 ```
+
+עולים שני שירותים: האפליקציה בפורט 3000 ואתר הניהול בפורט 3001, שניהם רק על `127.0.0.1`.
 
 הנתונים (DB + תמונות) נשמרים ב-volume בשם `rateit_data`, כך שהם שורדים restart/rebuild.
 
@@ -120,13 +126,13 @@ git clone <repo-url> rateit && cd rateit
 1. מתקין `cloudflared` (apt repo של Cloudflare) אם חסר
 2. `cloudflared tunnel login` — **הצעד היחיד שדורש אינטראקציה**: נפתח קישור, מאשרים בדפדפן מול חשבון ה-Cloudflare ובוחרים את הדומיין `guyleibo.tech`
 3. יוצר טאנל בשם `rateit` (אם לא קיים כבר)
-4. כותב `/etc/cloudflared/config.yml` עם ingress rule ל-`rateit.guyleibo.tech` → `http://localhost:3000`
-5. `cloudflared tunnel route dns` — יוצר את רשומת ה-DNS אוטומטית
+4. כותב `/etc/cloudflared/config.yml` עם שתי כתובות: `rateit.guyleibo.tech` → `http://localhost:3000`, ו-`rateit-admin.guyleibo.tech` → `http://localhost:3001` (לשינוי: `ADMIN_HOSTNAME_FQDN`)
+5. `cloudflared tunnel route dns` — יוצר את רשומות ה-DNS אוטומטית
 6. מתקין את `cloudflared` כ-systemd service (עולה אוטומטית אחרי reboot)
-7. יוצר `.env` מ-`.env.example` (עם `ADMIN_USERNAMES=arik_admin`, `NEXT_PUBLIC_GA_MEASUREMENT_ID=G-4CHYG42M2R`) אם לא קיים, ומייצר `ADMIN_CODE` אם חסר
-8. `docker compose up -d --build` — מרים את האפליקציה
+7. יוצר `.env` מ-`.env.example` (עם `NEXT_PUBLIC_GA_MEASUREMENT_ID=G-4CHYG42M2R`) אם לא קיים
+8. `docker compose up -d --build` — מרים את האפליקציה ואת אתר הניהול
 
-בסיום: האפליקציה זמינה ב-**https://rateit.guyleibo.tech**
+בסיום: האפליקציה זמינה ב-**https://rateit.guyleibo.tech**, ואתר הניהול ב-**https://rateit-admin.guyleibo.tech**
 
 אפשר להריץ את הסקריפט שוב בבטחה (idempotent) — הוא מדלג על שלבים שכבר בוצעו.
 
@@ -135,7 +141,7 @@ git clone <repo-url> rateit && cd rateit
 אם עדיף טאנל בתוך Docker במקום systemd service, יש שירות `cloudflared` מוכן ב-`docker-compose.yml` תחת profile נפרד (לא עולה כברירת מחדל):
 1. ב-Cloudflare Zero Trust Dashboard: Networks → Tunnels → Create a tunnel → Cloudflared → Docker, מעתיקים את ה-`--token`
 2. שמים ב-`.env` בתור `CLOUDFLARE_TUNNEL_TOKEN`
-3. בלשונית Public Hostname של הטאנל: Service = `http://rateit:3000` (שם השירות ברשת ה-Docker, לא localhost)
+3. בלשונית Public Hostname של הטאנל: Service = `http://rateit:3000` (שם השירות ברשת ה-Docker, לא localhost), וכתובת נוספת עם Service = `http://rateit-admin:3000`
 4. `docker compose --profile docker-tunnel up -d --build`
 
 ## משתני סביבה
@@ -144,7 +150,6 @@ git clone <repo-url> rateit && cd rateit
 |---|---|---|
 | `PORT` | `3000` | פורט השרת |
 | `DATA_DIR` | `./data` | תיקייה לקובץ ה-DB ולתמונות שהועלו |
-| `ADMIN_USERNAMES` | (ריק) | רשימת שמות משתמש (מופרדים בפסיק, לא תלוי רישיות) שמורשים להיכנס ל-`/admin` |
-| `ADMIN_CODE` | (ריק) | הקוד שמנהל מקליד בנוסף לשם. חובה ב-production |
+| `ADMIN_SITE` | (ריק) | `1` מריץ את אתר הניהול במקום האפליקציה. Docker Compose מגדיר את זה לבד |
 | `NEXT_PUBLIC_GA_MEASUREMENT_ID` | (ריק) | מזהה Google Analytics 4 (`G-XXXXXXXXXX`). נטמע בזמן build — שינוי דורש `docker compose build` מחדש |
 | `CLOUDFLARE_TUNNEL_TOKEN` | (ריק) | טוקן החיבור של ה-Tunnel מ-Cloudflare Zero Trust, לשירות ה-`cloudflared` |

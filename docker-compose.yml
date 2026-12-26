@@ -16,18 +16,37 @@ services:
       - NODE_ENV=production
       - PORT=3000
       - DATA_DIR=/app/data
-      # comma-separated usernames that get admin access automatically
-      - ADMIN_USERNAMES=${ADMIN_USERNAMES:-arik_admin}
-      # the code admins type next to their name — admin sign-in is blocked until it is set in .env
-      - ADMIN_CODE=${ADMIN_CODE:-}
+
+  # The manager's site: the same app on the same data, with only the admin screens.
+  # It has NO sign-in: whoever can reach this address is the manager.
+  rateit-admin:
+    build:
+      context: .
+      args:
+        NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
+    image: rateit-app
+    container_name: rateit-admin
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3000"
+    volumes:
+      - rateit_data:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATA_DIR=/app/data
+      - ADMIN_SITE=1
+    depends_on:
+      rateit:
+        condition: service_healthy # it creates or upgrades the database first
 
   # OPTIONAL alternative to the native cloudflared systemd service set up by
   # scripts/deploy-proxmox.sh. Only needed if you'd rather run the tunnel as a
   # container instead of a host service. Not started by default (see the
   # "docker-tunnel" profile) — enable with: docker compose --profile docker-tunnel up -d
   # Create the tunnel + public hostname in the Cloudflare Zero Trust dashboard
-  # (Networks > Tunnels), pointing the hostname at http://rateit:3000, then
-  # put the tunnel token in .env as CLOUDFLARE_TUNNEL_TOKEN.
+  # (Networks > Tunnels), pointing one hostname at http://rateit:3000 and another
+  # at http://rateit-admin:3000, then put the tunnel token in .env as CLOUDFLARE_TUNNEL_TOKEN.
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: rateit-cloudflared

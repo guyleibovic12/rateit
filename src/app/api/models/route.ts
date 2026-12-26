@@ -7,12 +7,11 @@ import { IN_FILTER, VISIBLE } from "@/lib/season";
 
 /**
  * The rating catalog. Raters never receive other people's scores, so those
- * cannot sway a vote. Admins may ask for everything.
+ * cannot sway a vote. The manager's site asks for everything.
  */
 export const GET = route(async (req: Request) => {
-  const user = await requireUser();
   const full = new URL(req.url).searchParams.get("all") === "1";
-  if (full) await requireAdmin();
+  const userId = full ? (await requireAdmin(), null) : (await requireUser()).id;
   const images = imagesByModel();
   const models = db
     .prepare(
@@ -25,7 +24,7 @@ export const GET = route(async (req: Request) => {
        ${full ? "" : `WHERE ${VISIBLE}`}
        ORDER BY m.category, m.gender, m.sku, m.created_at`
     )
-    .all(user.id) as { id: string; sku: string | null; sizes: string | null; myRating: number | null }[];
+    .all(userId) as { id: string; sku: string | null; sizes: string | null; myRating: number | null }[];
   if (!full) {
     // B and S are size ranges of the same shoe, so it is rated once.
     return {

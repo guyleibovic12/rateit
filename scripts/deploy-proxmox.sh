@@ -14,8 +14,9 @@ set -euo pipefail
 
 TUNNEL_NAME="${TUNNEL_NAME:-rateit}"
 HOSTNAME_FQDN="${HOSTNAME_FQDN:-rateit.guyleibo.tech}"
+ADMIN_HOSTNAME_FQDN="${ADMIN_HOSTNAME_FQDN:-rateit-admin.guyleibo.tech}"
 APP_PORT="${APP_PORT:-3000}"
-ADMIN_USERNAMES_DEFAULT="arik_admin"
+ADMIN_PORT="${ADMIN_PORT:-3001}"
 GA_MEASUREMENT_ID_DEFAULT="G-4CHYG42M2R"
 
 CLOUDFLARED_CONFIG_DIR="/etc/cloudflared"
@@ -85,39 +86,37 @@ credentials-file: ${CRED_FILE}
 ingress:
   - hostname: ${HOSTNAME_FQDN}
     service: http://localhost:${APP_PORT}
+  - hostname: ${ADMIN_HOSTNAME_FQDN}
+    service: http://localhost:${ADMIN_PORT}
   - service: http_status:404
 EOF
 
-log "Routing DNS ${HOSTNAME_FQDN} -> tunnel ${TUNNEL_NAME}"
-cloudflared tunnel route dns "$TUNNEL_NAME" "$HOSTNAME_FQDN" || echo "(already routed, continuing)"
+for name in "$HOSTNAME_FQDN" "$ADMIN_HOSTNAME_FQDN"; do
+  log "Routing DNS ${name} -> tunnel ${TUNNEL_NAME}"
+  cloudflared tunnel route dns "$TUNNEL_NAME" "$name" || echo "(already routed, continuing)"
+done
 
 log "Installing cloudflared as a system service"
-sudo cloudflared service install
+[ -f /etc/systemd/system/cloudflared.service ] || sudo cloudflared service install
 sudo systemctl enable --now cloudflared
+sudo systemctl restart cloudflared # picks up hostnames added since the last run
 
 log "Setting up .env"
 if [ ! -f .env ]; then
   cp .env.example .env
-  sed -i "s/^ADMIN_USERNAMES=.*/ADMIN_USERNAMES=${ADMIN_USERNAMES_DEFAULT}/" .env
   sed -i "s/^NEXT_PUBLIC_GA_MEASUREMENT_ID=.*/NEXT_PUBLIC_GA_MEASUREMENT_ID=${GA_MEASUREMENT_ID_DEFAULT}/" .env
-  echo "Created .env from .env.example (ADMIN_USERNAMES=${ADMIN_USERNAMES_DEFAULT}). Edit it if you want different admins."
+  echo "Created .env from .env.example."
 else
   echo ".env already exists, keeping it."
 fi
-if ! grep -q "^ADMIN_CODE=." .env; then
-  ADMIN_CODE_NEW="$(od -An -N5 -tx1 /dev/urandom | tr -d ' \n')"
-  sed -i "/^ADMIN_CODE=/d" .env
-  printf '\nADMIN_CODE=%s\n' "$ADMIN_CODE_NEW" >> .env
-  echo "Generated the admin sign-in code: ${ADMIN_CODE_NEW} (saved in .env, change it there)"
-fi
 
 log "Building and starting the app (docker compose)"
-docker compose up -d --build rateit
+docker compose up -d --build rateit rateit-admin
 
 log "Done"
 echo "App container is up on 127.0.0.1:${APP_PORT}."
 echo "Public URL (once DNS propagates, usually under a minute): https://${HOSTNAME_FQDN}"
-echo "Admin screens: https://${HOSTNAME_FQDN}/admin"
+echo "Manager's site (no sign-in, keep the address to yourself): https://${ADMIN_HOSTNAME_FQDN}"
 echo ""
 echo "Check status with:"
 echo "  systemctl status cloudflared"
