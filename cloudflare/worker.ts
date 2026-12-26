@@ -1,15 +1,11 @@
-// The whole app in one Worker. The screens are static files that Cloudflare serves
-// by itself. /api runs inside one Durable Object, which also holds the database
-// and the photos, so there is nothing else to set up.
+// The app's Worker. The screens are static files that Cloudflare serves by itself.
+// /api runs inside one Durable Object, which also holds the database and the photos,
+// so there is nothing else to set up. The manager's site is admin.ts.
 import { DurableObject } from "cloudflare:workers";
 import { openDb } from "@/lib/db";
 import { runWithRequest } from "./next-headers";
 import { routes } from "./routes.gen";
-
-interface Env {
-  APP: { getByName(name: string): { fetch(req: Request): Promise<Response> } };
-  ASSETS: { fetch(req: Request): Promise<Response> };
-}
+import { serve, type Env } from "./site";
 
 const json = (status: number, error: string) => Response.json({ error }, { status });
 
@@ -33,9 +29,5 @@ export class RateItApp extends DurableObject {
   }
 }
 
-const worker = {
-  fetch(req: Request, env: Env) {
-    return new URL(req.url).pathname.startsWith("/api/") ? env.APP.getByName("rateit").fetch(req) : env.ASSETS.fetch(req);
-  },
-};
+const worker = { fetch: (req: Request, env: Env) => serve(req, env, "app") };
 export default worker;

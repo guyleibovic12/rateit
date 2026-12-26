@@ -9,12 +9,10 @@
     "directory": "out",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": ["/api/*", "/admin*"]
   },
   "durable_objects": { "bindings": [{ "name": "APP", "class_name": "RateItApp" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RateItApp"] }],
-  // Who may sign in at /admin, separated by commas. The code is a secret: ADMIN_CODE.
-  "vars": { "ADMIN_USERNAMES": "arik_admin" },
   "define": { "process.env.NODE_ENV": "\"production\"" },
   "alias": {
     "next/headers": "./cloudflare/next-headers.ts",

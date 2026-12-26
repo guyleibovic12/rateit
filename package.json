@@ -6,7 +6,7 @@
     "dev": "wrangler dev",
     "build": "node cloudflare/routes.mjs && next build",
     "lint": "eslint",
-    "deploy": "node cloudflare/deploy.mjs"
+    "deploy": "wrangler deploy && wrangler deploy -c wrangler.admin.jsonc"
   },
   "dependencies": {
     "date-fns": "^4.4.0",

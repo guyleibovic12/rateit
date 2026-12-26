@@ -1,6 +1,7 @@
 import { cookies, headers } from "next/headers";
 import { createHash, randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
 import { db } from "./db";
+import { isAdminSite } from "./site";
 import type { Store, User } from "./types";
 
 const COOKIE = "papaya_session";
@@ -12,17 +13,13 @@ const STORE_TTL_DAYS = 14;
 export interface Session {
   user: User | null;
   store: Store | null;
+  /** On the manager's site everyone is a manager, and on the app nobody is. */
   admin: boolean;
 }
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 
 export const normalizeName = (name: string) => name.trim().toLowerCase().replace(/\s+/g, " ");
-
-export function isAdminName(name: string): boolean {
-  const key = normalizeName(name);
-  return !!key && (process.env.ADMIN_USERNAMES || "").split(",").map(normalizeName).includes(key);
-}
 
 const getUser = (id: string) =>
   db.prepare(`SELECT * FROM users WHERE id = ?`).get(id) as User | undefined;
@@ -52,8 +49,6 @@ export function hashCode(code: string) {
 export function verifyCode(code: string, salt: string, hash: string) {
   return timingSafeEqual(scryptSync(code, salt, 32), Buffer.from(hash, "hex"));
 }
-export const sameSecret = (a: string, b: string) =>
-  timingSafeEqual(Buffer.from(sha(a)), Buffer.from(sha(b)));
 
 // ── brute-force protection: 8 wrong codes lock that name/store for 15 minutes ──
 
@@ -82,24 +77,21 @@ export const clearFailures = (key: string) =>
 
 /**
  * Adds an identity to this browser's session. Signing in by name keeps the store,
- * and signing in to a store always comes with a person. Only the admin sign-in grants admin.
+ * and signing in to a store always comes with a person.
  * The token is replaced every time.
  */
-export async function signIn(add: { userId: string; admin?: boolean } | { storeId: string; userId: string }) {
+export async function signIn(add: { userId: string; storeId?: string }) {
   const now = Date.now();
   const current = await getSession();
-  const row =
-    "storeId" in add
-      ? { user: add.userId, store: add.storeId, admin: !!current?.admin }
-      : { user: add.userId, store: add.admin ? null : (current?.store?.id ?? null), admin: !!add.admin };
+  const store = add.storeId ?? current?.store?.id ?? null;
   await endSession();
 
   const token = randomBytes(32).toString("hex");
-  const maxAge = (row.admin || !row.user ? STORE_TTL_DAYS : USER_TTL_DAYS) * 86400;
+  const maxAge = USER_TTL_DAYS * 86400;
   db.prepare(`DELETE FROM sessions WHERE expires < ?`).run(now);
   db.prepare(
-    `INSERT INTO sessions (token_hash, user_id, store_id, is_admin, store_until, expires) VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(sha(token), row.user, row.store, row.admin ? 1 : 0, row.store ? now + STORE_TTL_DAYS * 86400_000 : null, now + maxAge * 1000);
+    `INSERT INTO sessions (token_hash, user_id, store_id, store_until, expires) VALUES (?, ?, ?, ?, ?)`
+  ).run(sha(token), add.userId, store, store ? now + STORE_TTL_DAYS * 86400_000 : null, now + maxAge * 1000);
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
@@ -126,19 +118,21 @@ export async function endSession() {
 }
 
 export async function getSession(): Promise<Session | null> {
+  // The manager's site is open to whoever reaches it. Protecting its address is done outside the app.
+  if (await isAdminSite()) return { user: null, store: null, admin: true };
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) {
-    // Raters who signed in before the upgrade keep their progress. It never makes anyone an admin.
+    // Raters who signed in before the upgrade keep their progress.
     const legacy = jar.get(LEGACY_COOKIE)?.value;
     const user = legacy ? getUser(legacy) : undefined;
     return user ? { user, store: null, admin: false } : null;
   }
   const now = Date.now();
   const row = db
-    .prepare(`SELECT user_id, store_id, is_admin, store_until FROM sessions WHERE token_hash = ? AND expires > ?`)
+    .prepare(`SELECT user_id, store_id, store_until FROM sessions WHERE token_hash = ? AND expires > ?`)
     .get(sha(token), now) as
-    | { user_id: string | null; store_id: string | null; is_admin: number; store_until: number | null }
+    | { user_id: string | null; store_id: string | null; store_until: number | null }
     | undefined;
   if (!row) return null;
   const user = (row.user_id && getUser(row.user_id)) || null;
@@ -146,5 +140,5 @@ export async function getSession(): Promise<Session | null> {
     row.store_id && (row.store_until ?? 0) > now
       ? ((db.prepare(`SELECT id, name, active FROM stores WHERE id = ? AND active = 1`).get(row.store_id) as Store | undefined) ?? null)
       : null;
-  return user || store ? { user, store, admin: !!row.is_admin && !!user } : null;
+  return user || store ? { user, store, admin: false } : null;
 }

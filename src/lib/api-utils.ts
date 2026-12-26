@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { NextResponse } from "next/server";
 import { getSession } from "./auth";
 import type { Store, User } from "./types";
@@ -14,7 +15,7 @@ export class ApiError extends Error {
 
 export const bad = (message: string) => new ApiError(400, message);
 
-/** Anyone who signed in by name, admins included. */
+/** Anyone who signed in by name. */
 export async function requireUser(): Promise<User> {
   const s = await getSession();
   if (!s) throw new ApiError(401, "יש להתחבר מחדש");
@@ -22,11 +23,12 @@ export async function requireUser(): Promise<User> {
   return s.user;
 }
 
-export async function requireAdmin(): Promise<User> {
-  const s = await getSession();
-  if (!s) throw new ApiError(401, "יש להתחבר מחדש");
-  if (!s.admin || !s.user) throw new ApiError(403, "אין הרשאת מנהל");
-  return s.user;
+/** Only on the manager's site. On the app these addresses do not exist. */
+export async function requireAdmin(): Promise<void> {
+  if (!(await getSession())?.admin) throw new ApiError(404, "לא נמצא");
+  // With no sign-in, a page on some other site must not be able to act through a manager's browser.
+  const from = (await headers()).get("sec-fetch-site");
+  if (from === "cross-site" || from === "same-site") throw new ApiError(403, "אין הרשאה");
 }
 
 /** The store being ordered for, and the person ordering when they signed in by name. */

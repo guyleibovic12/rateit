@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // The manager's site. Deploy it after the app, whose data it uses.
+  "name": "rateit-papaya-admin",
+  "main": "cloudflare/admin.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "build": { "command": "npm run build" },
+  "assets": {
+    "directory": "out",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*", "/", "/admin*", "/rate*", "/shop*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "APP", "class_name": "RateItApp", "script_name": "rateit-papaya" }] },
+  "observability": { "enabled": true }
+}

@@ -64,7 +64,6 @@ export function setupSchema(db: SchemaDb) {
       user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
       store_id TEXT REFERENCES stores(id) ON DELETE CASCADE,
       expires INTEGER NOT NULL,
-      is_admin INTEGER NOT NULL DEFAULT 0,
       store_until INTEGER
     );
 
@@ -120,7 +119,7 @@ export function setupSchema(db: SchemaDb) {
     skus: "TEXT", // JSON array of size-level SKUs
     param22: "TEXT", // Priority parameter 22, the audience ("חרדי")
   });
-  addColumns("sessions", { is_admin: "INTEGER NOT NULL DEFAULT 0", store_until: "INTEGER" });
+  addColumns("sessions", { store_until: "INTEGER" });
   // What was suggested, and why, stays next to what was finally ordered.
   const suggestion = { score: "INTEGER", suggested: "INTEGER", reason: "TEXT" };
   addColumns("draft_items", suggestion);
