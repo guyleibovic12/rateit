@@ -20,7 +20,7 @@ function readFields(body: Record<string, unknown>): Record<string, string | numb
 }
 
 function checkSku(sku: unknown, exceptId: string) {
-  if (sku && db.prepare(`SELECT 1 FROM models WHERE sku = ? AND id != ?`).get(sku, exceptId))
+  if (sku && db.prepare(`SELECT 1 FROM models WHERE sku = ? AND sku != '' AND id != ?`).get(sku, exceptId))
     throw bad(`קוד ${sku} כבר קיים בקטלוג`);
 }
 

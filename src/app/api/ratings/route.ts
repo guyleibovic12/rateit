@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { bad, readJson, requireUser, route } from "@/lib/api-utils";
-import { allModelRefs } from "@/lib/catalog";
 import { db } from "@/lib/db";
 import { shoeKey } from "@/lib/item-codes";
 import { isLevel } from "@/lib/levels";
@@ -18,9 +17,12 @@ export const GET = route(async () => {
 
 /** The rated item together with its other size ranges, which always share its rating. */
 function sameShoe(id: string): string[] {
-  const all = allModelRefs();
-  const me = all.find((m) => m.id === id);
-  return me ? all.filter((m) => shoeKey(m) === shoeKey(me)).map((m) => m.id) : [];
+  type Ref = { id: string; sku: string | null };
+  const me = db.prepare(`SELECT id, sku FROM models WHERE id = ?`).get(id) as Ref | undefined;
+  if (!me?.sku) return me ? [me.id] : [];
+  const start = me.sku.slice(0, 6); // the model number
+  const close = db.prepare(`SELECT id, sku FROM models WHERE sku != '' AND sku >= ? AND sku < ?`).all(start, start + "\uffff") as Ref[];
+  return close.filter((m) => shoeKey(m) === shoeKey(me)).map((m) => m.id);
 }
 
 export const POST = route(async (req: Request) => {
@@ -36,7 +38,6 @@ export const POST = route(async (req: Request) => {
   );
   db.transaction(() => {
     for (const m of sameShoe(id)) save.run(randomUUID(), user.id, m, score);
-    db.prepare(`UPDATE users SET last_model_id = ?, last_seen_at = datetime('now') WHERE id = ?`).run(id, user.id);
   })();
 });
 
