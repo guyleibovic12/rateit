@@ -1,8 +1,11 @@
 "use client";
 
-import { useDeferredValue, useMemo, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useDeferredValue, useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Download } from "lucide-react";
-import { Choice, Empty, LevelBadge, Loading, Notice, PageTitle, Photo, SearchBox, Segments, Stat } from "@/components/ui";
+import { ModelRow } from "@/components/admin";
+import { Choice, Empty, LevelBadge, Loading, Modal, Notice, PageTitle, SearchBox, Segments, Stat } from "@/components/ui";
 import { fmtDateTime, groupBy, many, matches, num, unique, useLoad } from "@/lib/client";
 import { LEVELS, type Level } from "@/lib/levels";
 import { downloadSheets, priorityRows, type Cell } from "@/lib/spreadsheet";
@@ -32,22 +35,32 @@ function arrange(data: Data) {
   }).sort((a, b) => b.cartons - a.cartons);
   return {
     items, live, code, models, byStore, total: sum(live),
+    allByStore: groupBy(data.lines, (l) => l.storeId),
+    totals: new Map([...byStore].map(([id, lines]) => [id, sum(lines)])),
     withdrawn: data.lines.filter((l) => l.cartons > 0 && !items.get(l.modelId)?.orderable).length,
     submitted: data.stores.filter((s) => s.submittedAt),
   };
 }
 
+type Book = ReturnType<typeof arrange>;
+
 export default function OrdersPage() {
+  return <Suspense fallback={<Loading />}><Orders /></Suspense>;
+}
+
+function Orders() {
   const { data, error } = useLoad<Data>("/api/admin/orders");
-  const [view, setView] = useState<"models" | "stores">("models");
-  const [storeId, setStoreId] = useState<string | null>(null);
+  const [view, setView] = useState<"stores" | "models">("stores");
+  const storeId = useSearchParams().get("store"); // in the address, so that "back" returns to the list
+  const [zero, setZero] = useState(false);
+  const [opened, setOpened] = useState<Book["models"][number] | null>(null);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
   const [state, setState] = useState("");
   const typed = useDeferredValue(query);
   const book = useMemo(() => (data ? arrange(data) : null), [data]);
   if (!data || !book) return <Loading error={error} />;
-  const { items, live, withdrawn, submitted, total, code, models, byStore } = book;
+  const { items, live, withdrawn, submitted, total, code, models, byStore, allByStore, totals } = book;
 
   const HEAD = ["דגם-צבע", "דגם", "משפחה", "מין", "דירוג", "משמעות הדירוג", "קרטונים שהוצעו", "קרטונים שנבחרו", "זוגות בקרטון", 'סה"כ זוגות'];
   const row = (l: Line): Cell[] => {
@@ -75,29 +88,37 @@ export default function OrdersPage() {
   const exportStore = (s: StoreRow) => downloadSheets(`הזמנה - ${s.name}`, [{ name: "הזמנה", rows: [HEAD, ...linesOf(s.id).map(row)] }]);
 
   const storeNames = new Map(data.stores.map((s) => [s.id, s.name]));
-  const store = data.stores.find((s) => s.id === storeId);
+  const store = data.stores.find((s) => s.id === storeId && s.submittedAt);
   if (store) {
-    const lines = data.lines.filter((l) => l.storeId === store.id).sort((a, b) => code(a.modelId).localeCompare(code(b.modelId)));
-    const t = sum(lines.filter((l) => items.get(l.modelId)?.orderable));
+    const all = [...(allByStore.get(store.id) ?? [])].sort((a, b) => code(a.modelId).localeCompare(code(b.modelId)));
+    const ordered = all.filter((l) => l.cartons > 0);
+    const t = sum(ordered.filter((l) => items.get(l.modelId)?.orderable));
+    const lines = (zero ? all.filter((l) => !l.cartons) : ordered).filter((l) => matches(typed, items.get(l.modelId)!.name, items.get(l.modelId)!.sku));
     return (
       <>
-        <button className="btn btn-sm" onClick={() => setStoreId(null)}><ChevronRight size={16} /> כל ההזמנות</button>
+        <Link className="btn btn-sm" href="/orders" onClick={() => { setQuery(""); setZero(false); }}><ChevronRight size={16} /> כל ההזמנות</Link>
         <PageTitle title={store.name} sub={`נשלחה ב-${fmtDateTime(store.submittedAt!)}${store.byName ? ` על ידי ${store.byName}` : ""}`}><button className="btn btn-primary" onClick={() => void priority([store])}><Download size={17} /> קובץ לפריוריטי</button><button className="btn" onClick={() => void exportStore(store)}><Download size={17} /> Excel</button></PageTitle>
-        <div className="grid grid-cols-3 gap-3"><Stat label="דגמים" value={lines.filter((l) => l.cartons).length} /><Stat label="קרטונים" value={num(t.cartons)} /><Stat label="זוגות" value={num(t.pairs)} /></div>
-        {lines.length === 0 ? <Empty title="אין שורות בהזמנה" /> : (
-          <div className="card overflow-x-auto"><table className="table">
-            <thead><tr><th>דגם</th><th>דירוג</th><th>הוצע</th><th>נבחר</th><th>זוגות</th></tr></thead>
-            <tbody>{lines.map((l) => { const i = items.get(l.modelId)!; return (
-              <tr key={l.modelId} className={i.orderable ? "" : "opacity-55"}>
-                <td><ItemCell item={i} />{!i.orderable && <p className="text-xs text-danger mt-1">הוסתר מהקטלוג, לא נכלל בסיכום</p>}</td>
-                <td>{l.score ? <LevelBadge level={l.score} /> : "–"}</td><td className="text-muted">{l.suggested ?? "–"}</td><td className="font-bold">{l.cartons}</td><td>{num(l.cartons * l.pairs)}</td>
-              </tr>); })}</tbody>
-          </table></div>
+        {store.drafted > 0 && <Notice type="info">בסניף התחילו לשנות את ההזמנה ועוד לא שלחו. כאן מוצג מה שנשלח.</Notice>}
+        <div className="grid grid-cols-3 gap-3"><Stat label="דגמים" value={ordered.length} /><Stat label="קרטונים" value={num(t.cartons)} /><Stat label="זוגות" value={num(t.pairs)} /></div>
+        <div className="flex flex-wrap gap-2">
+          <Segments label="אילו דגמים" value={zero ? "no" : "yes"} onChange={(v) => setZero(v === "no")} options={[{ id: "yes", label: `הוזמנו (${ordered.length})` }, { id: "no", label: `לא הוזמנו (${all.length - ordered.length})` }]} />
+          <SearchBox value={query} onChange={setQuery} placeholder="חיפוש דגם" />
+        </div>
+        {lines.length === 0 ? <div className="card"><Empty title="אין דגמים להצגה" /></div> : (
+          <div className="card divide-y divide-border">{lines.map((l) => { const i = items.get(l.modelId)!; return (
+            <ModelRow key={l.modelId} item={i} image={i.image} faded={!i.orderable}
+              note={!i.orderable ? <span className="text-danger">הוסתר מהקטלוג, לא נכלל בסיכום</span> : l.score && <LevelBadge level={l.score} />}>
+              <Amount cartons={l.cartons} pairs={l.cartons * l.pairs}>{l.suggested !== null && l.suggested !== l.cartons && `הוצע ${l.suggested}`}</Amount>
+            </ModelRow>); })}</div>
         )}
       </>
     );
   }
 
+  const shownStores = data.stores
+    .filter((s) => matches(typed, s.name) && (!state || (state === "sent") === !!s.submittedAt))
+    .sort((a, b) => Number(!!b.submittedAt) - Number(!!a.submittedAt)); // sent ones first, each group by name
+  const shownModels = models.filter((m) => (!category || m.item.category === category) && matches(typed, m.item.name, m.item.sku));
   return (
     <>
       <PageTitle title="הזמנות" sub={`${submitted.length} מתוך ${data.stores.length} סניפים שלחו הזמנה`}>
@@ -108,65 +129,63 @@ export default function OrdersPage() {
       {withdrawn > 0 && <Notice type="info">{many(withdrawn, "שורת הזמנה אחת", "שורות הזמנה")} של דגמים שהוסתרו מהקטלוג לא נכללות בסיכומים.</Notice>}
       {noCode > 0 && <Notice>{many(noCode, "שורת הזמנה אחת", "שורות הזמנה")} של דגמים בלי מק&quot;ט לא ייכנסו לקובץ לפריוריטי. מוסיפים להם מק&quot;ט במסך הקטלוג.</Notice>}
       <div className="grid grid-cols-3 gap-3">
-        <Stat label="דגמים שהוזמנו" value={models.filter((m) => m.cartons).length} sub={`מתוך ${models.length} שנפתחו`} />
+        <Stat label="דגמים שהוזמנו" value={models.filter((m) => m.cartons).length} sub={`מתוך ${models.length}`} />
         <Stat label="קרטונים" value={num(total.cartons)} /><Stat label="זוגות" value={num(total.pairs)} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Segments label="תצוגה" value={view} onChange={(v) => { setView(v); setQuery(""); setState(""); }} options={[{ id: "models", label: "לפי דגם" }, { id: "stores", label: "לפי סניף" }]} />
+        <Segments label="תצוגה" value={view} onChange={(v) => { setView(v); setQuery(""); setState(""); setCategory(""); }} options={[{ id: "stores", label: "לפי סניף" }, { id: "models", label: "לפי דגם" }]} />
         <SearchBox value={query} onChange={setQuery} placeholder={view === "models" ? "חיפוש דגם" : "חיפוש סניף"} />
         {view === "models" ? <Choice label="משפחה" all="כל המשפחות" value={category} options={unique(data.items.map((i) => i.category))} onChange={setCategory} />
           : <Choice label="מצב" all="כל הסניפים" value={state} options={[{ id: "sent", label: "שלחו" }, { id: "waiting", label: "עוד לא שלחו" }]} onChange={setState} />}
       </div>
-      {view === "models" ? (
-        <div className="card overflow-x-auto">
-          {models.length === 0 ? <Empty title="אין דגמים שנפתחו להזמנה" /> : (
-            <table className="table">
-              <thead><tr><th>דגם</th><th>דירוג ממוצע</th><th>סניפים</th><th>קרטונים</th><th>זוגות</th></tr></thead>
-              <tbody>
-                {models.filter((m) => (!category || m.item.category === category) && matches(typed, m.item.name, m.item.sku)).map((m) => (
-                  <tr key={m.item.id}>
-                    <td><ItemCell item={m.item} /></td>
-                    <td className="whitespace-nowrap">{m.item.avg === null ? "–" : <>{m.item.avg.toFixed(1)} <span className="text-xs text-muted">({m.item.votes})</span></>}</td>
-                    <td title={m.lines.map((l) => `${storeNames.get(l.storeId)}: ${l.cartons}`).join("\n")}>{m.lines.length}</td>
-                    <td className="font-bold">{num(m.cartons)}</td><td>{num(m.pairs)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <div className="card divide-y divide-border">
+        {view === "models" ? (
+          shownModels.length === 0 ? <Empty title={models.length ? "אין דגמים מתאימים" : "אין דגמים שנפתחו להזמנה"} /> : shownModels.map((m) => (
+            <ModelRow key={m.item.id} item={m.item} image={m.item.image} faded={!m.cartons} onOpen={() => setOpened(m)}
+              note={<span className="text-muted">{m.item.avg !== null && `דירוג ${m.item.avg.toFixed(1)} · `}{m.lines.length ? many(m.lines.length, "סניף אחד הזמין", "סניפים הזמינו") : "אף סניף לא הזמין"}</span>}>
+              <Amount cartons={m.cartons} pairs={m.pairs} />
+            </ModelRow>
+          ))
+        ) : shownStores.length === 0 ? <Empty title={data.stores.length ? "אין סניפים מתאימים" : "עדיין אין סניפים"} /> : shownStores.map((s) => {
+          const t = totals.get(s.id);
+          return (
+            <article key={s.id} className="px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-3 text-sm">
+              <div className="flex-1 min-w-0 basis-40">
+                <h2 className="font-medium">{s.submittedAt ? <Link className="hover:underline underline-offset-4" href={`/orders?store=${s.id}`} onClick={() => setQuery("")}>{s.name}</Link> : s.name}</h2>
+                <p className="text-xs text-muted mt-0.5">{s.submittedAt ? <>נשלחה {fmtDateTime(s.submittedAt)}{s.byName && ` · ${s.byName}`}{s.drafted > 0 && <span className="block">יש עדכון שעוד לא נשלח</span>}</> : s.drafted ? `באמצע, החליטו על ${many(s.drafted, "דגם אחד", "דגמים")}` : "עוד לא התחילו"}</p>
+              </div>
+              {s.submittedAt && <>
+                <Amount cartons={t?.cartons ?? 0} pairs={t?.pairs ?? 0} />
+                <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
+                  <Link className="btn btn-sm" href={`/orders?store=${s.id}`} onClick={() => setQuery("")}>צפייה</Link>
+                  <button className="btn btn-sm whitespace-nowrap" onClick={() => void priority([s])}>לפריוריטי</button>
+                  <button className="btn btn-sm" onClick={() => void exportStore(s)}>Excel</button>
+                </div>
+              </>}
+            </article>
+          );
+        })}
+      </div>
+      {opened && (
+        <Modal title={opened.item.name} onClose={() => setOpened(null)}>
+          {opened.lines.length === 0 ? <p className="text-sm text-muted">אף סניף לא הזמין את הדגם.</p> : (
+            <ul className="text-sm divide-y divide-border">
+              {[...opened.lines].sort((a, b) => b.cartons - a.cartons).map((l) => (
+                <li key={l.storeId} className="flex items-center justify-between gap-3 py-2"><span>{storeNames.get(l.storeId)}</span><Amount cartons={l.cartons} pairs={l.cartons * l.pairs} /></li>
+              ))}
+            </ul>
           )}
-        </div>
-      ) : (
-        <div className="card overflow-x-auto">
-          {data.stores.length === 0 ? <Empty title="עדיין אין סניפים" /> : (
-            <table className="table">
-              <thead><tr><th>סניף</th><th>מצב</th><th>דגמים</th><th>קרטונים</th><th>זוגות</th><th><span className="sr-only">פעולות</span></th></tr></thead>
-              <tbody>
-                {data.stores.filter((s) => s.name.includes(query.trim()) && (!state || (state === "sent") === !!s.submittedAt)).map((s) => {
-                  const lines = linesOf(s.id);
-                  const t = sum(lines);
-                  return (
-                    <tr key={s.id}>
-                      <td className="font-medium">{s.name}</td>
-                      <td className="text-xs">{s.submittedAt ? <>נשלחה {fmtDateTime(s.submittedAt)}{s.byName && ` · ${s.byName}`}{s.drafted > 0 && <span className="block text-muted">יש עדכון שעוד לא נשלח</span>}</> : <span className="text-muted">{s.drafted ? `בעבודה, ${s.drafted} דגמים הוחלטו` : "עוד לא התחילה"}</span>}</td>
-                      <td>{s.submittedAt ? lines.filter((l) => l.cartons).length : "–"}</td><td>{s.submittedAt ? num(t.cartons) : "–"}</td><td>{s.submittedAt ? num(t.pairs) : "–"}</td>
-                      <td>{s.submittedAt && <div className="flex gap-1.5 justify-end"><button className="btn btn-sm" onClick={() => setStoreId(s.id)}>צפייה</button><button className="btn btn-sm whitespace-nowrap" onClick={() => void priority([s])}>לפריוריטי</button><button className="btn btn-sm" onClick={() => void exportStore(s)}>Excel</button></div>}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-        </div>
+        </Modal>
       )}
     </>
   );
 }
 
-function ItemCell({ item }: { item: Item }) {
+function Amount({ cartons, pairs, children }: { cartons: number; pairs: number; children?: ReactNode }) {
   return (
-    <div className="flex items-center gap-3 min-w-48">
-      <Photo file={item.image} alt="" className="w-11 h-11 rounded-lg border border-border shrink-0" />
-      <div><p className="font-medium">{item.name}</p><p className="text-xs text-muted"><bdi>{item.sku}</bdi>{[item.category, item.gender].filter(Boolean).map((x) => ` · ${x}`)}</p></div>
+    <div className="shrink-0 text-left">
+      <p className="font-bold whitespace-nowrap">{many(cartons, "קרטון אחד", "קרטונים")}</p>
+      <p className="text-xs text-muted whitespace-nowrap">{num(pairs)} זוגות{children && <> · {children}</>}</p>
     </div>
   );
 }

@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useDeferredValue, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Plus } from "lucide-react";
-import { Choice, Empty, Loading, Modal, Notice, PageTitle, Photo, SearchBox } from "@/components/ui";
-import { api, errorText, many, matches, unique, useLoad, useSession } from "@/lib/client";
+import { Filters, ModelRow } from "@/components/admin";
+import { Choice, Empty, Loading, Modal, Notice, PageTitle, SearchBox } from "@/components/ui";
+import { api, errorText, many, matches, num, unique, useLoad, useSession } from "@/lib/client";
 import { downloadSheets, FIELDS, guessMapping, itemsFrom, readSheet, type FieldId, type ImportItem, type Mapping } from "@/lib/spreadsheet";
 import type { Model } from "@/lib/types";
 
@@ -19,6 +20,7 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
   const [sheet, setSheet] = useState<{ name: string; rows: string[][] } | null>(null);
   const [message, setMessage] = useState("");
   const [fileError, setFileError] = useState("");
+  const typed = useDeferredValue(query);
   const input = useRef<HTMLInputElement>(null);
 
   async function pick(file?: File) {
@@ -43,7 +45,7 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
   const shown = models.filter((m) =>
     (!category || m.category === category) &&
     (show === "" || (show === "pairs" && m.active && m.inFilter && !m.pairs) || (show === "photo" && m.active && m.inFilter && !m.images.length) || (show === "off" && !m.active) || (show === "filtered" && !m.inFilter)) &&
-    matches(query, m.name, m.sku, m.brand, m.category));
+    matches(typed, m.name, m.sku, m.brand, m.category));
 
   return (
     <div className="space-y-5" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); void pick(e.dataTransfer.files[0]); }}>
@@ -62,39 +64,64 @@ export default function ItemsScreen({ initialShow }: { initialShow: string }) {
       ) : (
         <>
           {season && <AudienceFilter models={models} value={season.param22} onSaved={async () => { await Promise.all([reload(), reloadSeason()]); }} />}
-          <div className="flex flex-wrap gap-2">
+          <Filters>
             <SearchBox value={query} onChange={setQuery} placeholder="חיפוש שם, קוד או מותג" />
             <Choice label="משפחה" all="כל המשפחות" value={category} options={unique(models.map((m) => m.category))} onChange={setCategory} />
             <Choice label="הצגה" all="כל הדגמים" value={show} onChange={setShow} options={[{ id: "pairs", label: "חסר זוגות בקרטון" }, { id: "photo", label: "בלי תמונה" }, { id: "off", label: "מושבתים" }, ...(season?.param22 ? [{ id: "filtered", label: "לא מוצגים בגלל פרמטר 22" }] : [])]} />
-          </div>
-          <p className="text-xs text-muted">{shown.length} מתוך {models.length} דגמים</p>
-          {shown.length === 0 ? <Empty title="אין דגמים מתאימים" /> : (
-            <div className="card overflow-x-auto">
-              <table className="table">
-                <thead><tr><th>דגם</th><th>משפחה / מין</th><th>מידות</th><th>זוגות בקרטון</th><th>פרמטר 22</th><th>דירוגים</th><th><span className="sr-only">פעולות</span></th></tr></thead>
-                <tbody>
-                  {shown.map((m) => (
-                    <tr key={m.id} className={m.active && m.inFilter ? "" : "opacity-55"}>
-                      <td><div className="flex items-center gap-3 min-w-52">
-                        <Photo file={m.images[0]} alt="" className="w-11 h-11 rounded-lg border border-border shrink-0" />
-                        <div><p className="font-medium">{m.name}</p><p className="text-xs text-muted"><bdi>{m.sku}</bdi>{m.brand && ` · ${m.brand}`}{!m.active && " · מושבת"}{!m.inFilter && " · לא מוצג"}</p></div>
-                      </div></td>
-                      <td className="whitespace-nowrap">{[m.category, m.gender].filter(Boolean).join(" / ") || "–"}</td>
-                      <td className="whitespace-nowrap"><bdi>{m.sizes || "–"}</bdi></td>
-                      <td>{m.pairs ?? <span className="text-danger">חסר</span>}</td>
-                      <td className="whitespace-nowrap">{m.param22 || "–"}</td>
-                      <td>{m.ratingCount || "–"}</td>
-                      <td><button className="btn btn-sm" onClick={() => setEditing(m)}>עריכה</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          </Filters>
+          {show === "pairs" && shown.length > 0 && <FillPairs key={shown.length} models={shown} onSaved={async (m) => { setMessage(m); await reload(); }} />}
+          <p className="text-xs text-muted">{num(shown.length)} מתוך {num(models.length)} דגמים</p>
+          {shown.length === 0 ? <div className="card"><Empty title={show === "pairs" || show === "photo" ? "הכל הושלם" : "אין דגמים מתאימים"} /></div> : (
+            <div className="card divide-y divide-border">
+              {shown.map((m) => (
+                <ModelRow key={m.id} item={m} image={m.images[0]} faded={!m.active || !m.inFilter} onOpen={() => setEditing(m)}
+                  note={<>
+                    {!m.active && <span className="font-medium">מושבת · </span>}{!m.inFilter && <span className="font-medium">לא מוצג · </span>}
+                    <span className="text-muted">{m.sizes && <>מידות <bdi>{m.sizes}</bdi> · </>}</span>{m.pairs ? <span className="text-muted">{m.pairs} זוגות בקרטון</span> : <span className="text-danger">חסר זוגות בקרטון</span>}
+                  </>}>
+                  <span className="hidden md:block w-24 text-xs text-muted">{m.param22}</span>
+                  <span className="hidden md:block w-24 text-xs text-muted">{m.ratingCount ? many(m.ratingCount, "דירוג אחד", "דירוגים") : "לא דורג"}</span>
+                  <button className="btn btn-sm shrink-0" onClick={() => setEditing(m)}>עריכה</button>
+                </ModelRow>
+              ))}
             </div>
           )}
         </>
       )}
       {editing && <ItemForm item={editing === "new" ? null : editing} onClose={() => setEditing(null)} onSaved={reload} />}
     </div>
+  );
+}
+
+/** Most cartons hold the same number of pairs, so a whole family is filled at once. */
+function FillPairs({ models, onSaved }: { models: Item[]; onSaved: (message: string) => Promise<void> }) {
+  const [pairs, setPairs] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const all = models.length === 1 ? "לדגם שמוצג כאן" : `לכל ${num(models.length)} הדגמים שמוצגים כאן`;
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (models.length > 1 && !confirm(`לקבוע ${pairs} זוגות בקרטון ${all}?`)) return;
+    setBusy(true);
+    try {
+      await api("/api/models", "PATCH", { ids: models.map((m) => m.id), pairs: Number(pairs) });
+      await onSaved(`נקבעו ${pairs} זוגות בקרטון: ${many(models.length, "דגם אחד", "דגמים")}.`);
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+  return (
+    <form className="card p-4 space-y-2" onSubmit={save}>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <label className="flex items-center gap-2 font-semibold">זוגות בקרטון {all}
+          <input className="input !w-20 text-center shrink-0" type="number" min={1} max={10000} required value={pairs} onChange={(e) => setPairs(e.target.value)} />
+        </label>
+        <button className="btn btn-primary" disabled={busy}>שמירה</button>
+      </div>
+      <p className="text-xs text-muted">אפשר לבחור קודם משפחה, או ללחוץ על דגם ולקבוע רק לו.</p>
+      {error && <Notice>{error}</Notice>}
+    </form>
   );
 }
 
@@ -136,6 +163,8 @@ function AudienceFilter({ models, value, onSaved }: { models: Item[]; value: str
 
 function ImportPanel({ sheet, onCancel, onDone }: { sheet: { name: string; rows: string[][] }; onCancel: () => void; onDone: (message: string) => Promise<void> }) {
   const [map, setMap] = useState<Mapping>(() => guessMapping(sheet.rows[0]));
+  // Decided once, so the list does not close while columns are being chosen.
+  const [unsure] = useState(() => map.name < 0 || (map.code < 0 && map.sku < 0));
   const [pairs, setPairs] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -158,8 +187,10 @@ function ImportPanel({ sheet, onCancel, onDone }: { sheet: { name: string; rows:
   }
   return (
     <section className="card p-5 space-y-4">
-      <div><h2 className="font-semibold">ייבוא: <bdi>{sheet.name}</bdi></h2><p className="text-xs text-muted mt-1">בדקו שהעמודות זוהו נכון. דגם קיים מתעדכן, ותא ריק בקובץ לא מוחק מידע. הדירוגים לא משתנים.</p></div>
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3">
+      <div><h2 className="font-semibold">ייבוא: <bdi>{sheet.name}</bdi></h2><p className="text-xs text-muted mt-1">דגם קיים מתעדכן, ותא ריק בקובץ לא מוחק מידע. הדירוגים לא משתנים.</p></div>
+      <details open={unsure} className="border border-border rounded-xl px-4 py-3">
+        <summary className="cursor-pointer text-sm font-medium">{unsure ? "בחרו איזו עמודה בקובץ היא מה" : `זוהו ${FIELDS.filter((f) => map[f.id] >= 0).length} עמודות. לבדיקה או לשינוי`}</summary>
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 mt-3">
         {FIELDS.map((f) => (
           <label key={f.id} className="label"><span>{f.label}</span>
             <select className="input" value={map[f.id]} onChange={(e) => setMap({ ...map, [f.id as FieldId]: Number(e.target.value) })}>
@@ -169,6 +200,7 @@ function ImportPanel({ sheet, onCancel, onDone }: { sheet: { name: string; rows:
           </label>
         ))}
       </div>
+      </details>
       {warnings.length > 0 && <Notice type="info">{warnings.map((w) => <p key={w}>{w}</p>)}</Notice>}
       {items.length === 0 ? <Notice>לא נמצאו דגמים לייבוא. בדקו את התאמת העמודות.</Notice> : (
         <>

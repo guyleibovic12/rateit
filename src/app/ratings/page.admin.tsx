@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { Download, Eye, EyeOff, Users } from "lucide-react";
+import { Filters } from "@/components/admin";
 import { Choice, Empty, LevelBadge, Loading, Notice, PageTitle, Photo, SearchBox, Segments, Stat } from "@/components/ui";
 import { api, errorText, fmtDateTime, many, matches, unique, useLoad, groupBy } from "@/lib/client";
 import { averageLevel, LEVELS, statsOf, type Level, type RatingStats } from "@/lib/levels";
@@ -41,10 +42,12 @@ export default function RatingsPage() {
     });
   }, [data, who, picked]);
 
+  const typed = useDeferredValue(query);
+  const byRater = useMemo(() => groupBy(data?.votes ?? [], (v) => v.userId), [data]);
   if (!data) return <Loading error={error} />;
   const shown = rows
     .filter(({ item, stats, level }) =>
-      (!category || item.category === category) && matches(query, item.name, item.sku, item.brand) &&
+      (!category || item.category === category) && matches(typed, item.name, item.sku, item.brand) &&
       (state === "hidden" ? !item.active : !!item.active) &&
       (state === "none" ? !stats.count : !/^[1-4]$/.test(state) || level === Number(state)))
     .sort((a, b) =>
@@ -104,7 +107,7 @@ export default function RatingsPage() {
               <thead><tr>{who === "manual" && <th><span className="sr-only">נספר</span></th>}<th>מדרג</th><th>דירוגים</th><th>ממוצע</th></tr></thead>
               <tbody>
                 {data.raters.map((r) => {
-                  const s = statsOf(data.votes.filter((v) => v.userId === r.id).map((v) => v.score));
+                  const s = statsOf((byRater.get(r.id) ?? []).map((v) => v.score));
                   return (
                     <tr key={r.id}>
                       {who === "manual" && <td><input type="checkbox" aria-label={`לספור את ${r.name}`} checked={picked.has(r.id)} onChange={() => setPicked((p) => { const n = new Set(p); if (!n.delete(r.id)) n.add(r.id); return n; })} /></td>}
@@ -118,18 +121,18 @@ export default function RatingsPage() {
         ))}
       </section>
 
-      <div className="flex flex-wrap gap-2">
+      <Filters>
         <SearchBox value={query} onChange={setQuery} placeholder="חיפוש שם, קוד או מותג" />
         <Choice label="משפחה" all="כל המשפחות" value={category} options={unique(data.items.map((i) => i.category))} onChange={setCategory} />
         <Choice label="מצב" all="כל הדגמים" value={state} onChange={setState} options={[...LEVELS.map((l) => ({ id: String(l.value), label: `ממוצע: ${l.short}` })), { id: "none", label: "עוד לא דורגו" }, { id: "hidden", label: "דגמים מוסתרים" }]} />
         <Choice label="מיון" value={sort} onChange={setSort} options={[{ id: "avg", label: "מהגבוה לנמוך" }, { id: "low", label: "מהנמוך לגבוה" }, { id: "split", label: "הכי שנויים במחלוקת" }, { id: "category", label: "לפי משפחה" }]} />
-      </div>
+      </Filters>
 
       {shown.length === 0 ? <Empty title={data.items.length ? "אין דגמים מתאימים" : "הקטלוג ריק"} /> : (
         <div className="card divide-y divide-border">
           {shown.map(({ item: i, stats, level }) => (
-            <article key={i.id} className="p-4 grid gap-x-5 gap-y-3 md:grid-cols-[minmax(0,1fr)_10rem_auto] md:items-center">
-              <div className="flex items-center gap-3 min-w-0">
+            <article key={i.id} className="offscreen [--h:6rem] p-4 grid gap-x-5 gap-y-3 grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1fr)_10rem_auto] items-center">
+              <div className="flex items-center gap-3 min-w-0 max-md:col-span-2">
                 <Photo file={i.image} alt="" className="w-16 h-16 rounded-xl border border-border shrink-0" />
                 <div className="min-w-0">
                   <h2 className="font-medium truncate">{i.name}</h2>

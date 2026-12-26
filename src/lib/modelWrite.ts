@@ -47,3 +47,10 @@ export function updateModel(id: string, body: Record<string, unknown>) {
   if (!r.changes) throw bad("הדגם לא נמצא");
   if (f.sku || f.name) linkUnassignedPhotos();
 }
+
+export function setPairs(ids: string[], value: unknown) {
+  const { pairs } = readFields({ pairs: value ?? null });
+  if (pairs === null) throw bad("זוגות בקרטון: מספר שלם בין 1 ל-10,000");
+  const set = db.prepare(`UPDATE models SET pairs = ? WHERE id = ?`);
+  db.transaction(() => ids.forEach((id) => set.run(pairs, id)))();
+}
