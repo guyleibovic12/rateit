@@ -118,7 +118,7 @@ export async function endSession() {
 }
 
 export async function getSession(): Promise<Session | null> {
-  // The manager's site is open to whoever reaches it. Protecting its address is done outside the app.
+  // The manager's application is open to whoever reaches it. Protecting its address is done outside the app.
   if (await isAdminSite()) return { user: null, store: null, admin: true };
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;

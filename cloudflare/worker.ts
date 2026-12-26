@@ -1,10 +1,10 @@
 // The app's Worker. The screens are static files that Cloudflare serves by itself.
 // /api runs inside one Durable Object, which also holds the database and the photos,
-// so there is nothing else to set up. The manager's site is admin.ts.
+// so there is nothing else to set up. The manager's application is admin.ts.
 import { DurableObject } from "cloudflare:workers";
 import { openDb } from "@/lib/db";
 import { runWithRequest } from "./next-headers";
-import { routes } from "./routes.gen";
+import { adminRoutes, appRoutes } from "./routes.gen";
 import { serve, type Env } from "./site";
 
 const json = (status: number, error: string) => Response.json({ error }, { status });
@@ -17,6 +17,8 @@ export class RateItApp extends DurableObject {
 
   async fetch(req: Request): Promise<Response> {
     const { pathname } = new URL(req.url);
+    // Written by the Worker the request came through (site.ts). Each application has only its own API.
+    const routes = req.headers.get("x-site") === "admin" ? adminRoutes : appRoutes;
     for (const { pattern, handlers } of routes) {
       const match = pattern.exec(pathname);
       if (!match) continue;

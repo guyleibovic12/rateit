@@ -4,7 +4,10 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
-    "build": "node cloudflare/routes.mjs && next build",
+    "dev:admin": "wrangler dev -c wrangler.admin.jsonc --port 8788",
+    "build": "npm run build:app && npm run build:admin",
+    "build:app": "node cloudflare/routes.mjs && next build",
+    "build:admin": "node scripts/admin.mjs build",
     "lint": "eslint",
     "deploy": "wrangler deploy && wrangler deploy -c wrangler.admin.jsonc"
   },

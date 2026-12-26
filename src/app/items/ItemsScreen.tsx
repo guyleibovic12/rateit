@@ -10,7 +10,7 @@ import type { Model } from "@/lib/types";
 type Item = Model & { images: string[]; ratingCount: number; inFilter: number };
 
 export default function ItemsScreen({ initialShow }: { initialShow: string }) {
-  const { data, error, reload } = useLoad<{ models: Item[] }>("/api/models?all=1");
+  const { data, error, reload } = useLoad<{ models: Item[] }>("/api/models");
   const { season, reload: reloadSeason } = useSession();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
