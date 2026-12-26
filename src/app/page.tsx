@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, errorText, logout, useSession } from "@/lib/client";
 import Logo from "@/components/Logo";
 import ThemeToggle from "@/components/ThemeToggle";
@@ -14,6 +14,8 @@ export default function HomePage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
+  const nameInput = useRef<HTMLInputElement>(null);
+  const warning = useRef<HTMLDialogElement>(null);
 
   async function login(asName: string | null) {
     setBusy(true);
@@ -22,6 +24,7 @@ export default function HomePage() {
       await api("/api/auth/login", "POST", { name: asName || "" });
       router.push("/rate");
     } catch (e) {
+      warning.current?.close();
       setError(errorText(e));
       setBusy(false);
     }
@@ -76,6 +79,7 @@ export default function HomePage() {
           className="space-y-3"
         >
           <input
+            ref={nameInput}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="השם שלך"
@@ -101,7 +105,7 @@ export default function HomePage() {
         </div>
 
         <button
-          onClick={() => login(null)}
+          onClick={() => warning.current?.showModal()}
           disabled={busy}
           className="w-full rounded-xl border border-border py-3.5 font-medium text-muted active:scale-[0.98] transition"
         >
@@ -115,6 +119,37 @@ export default function HomePage() {
           </Link>
         </p>
       </div>
+
+      <dialog
+        ref={warning}
+        aria-labelledby="warning-title"
+        aria-describedby="warning-text"
+        className="m-auto w-[calc(100%-2rem)] max-w-sm rounded-2xl border border-border bg-surface p-6 text-center text-foreground backdrop:bg-black/60"
+      >
+        <h2 id="warning-title" className="text-xl font-bold">
+          שימו לב: הבחירות לא יישמרו לכם
+        </h2>
+        <p id="warning-text" className="mt-3 mb-6 text-muted">
+          בלי שם אי אפשר לחזור לדירוגים שלכם. אם תתנתקו או תעברו למכשיר אחר, תתחילו מההתחלה.
+        </p>
+        <button
+          onClick={() => {
+            warning.current?.close();
+            nameInput.current?.focus();
+          }}
+          disabled={busy}
+          className="w-full rounded-xl bg-accent py-3.5 font-semibold text-white active:scale-[0.98] transition"
+        >
+          להיכנס עם שם ולשמור
+        </button>
+        <button
+          onClick={() => login(null)}
+          disabled={busy}
+          className="mt-3 w-full rounded-xl border border-border py-3.5 font-medium text-muted disabled:opacity-40"
+        >
+          להמשיך בלי לשמור
+        </button>
+      </dialog>
     </main>
   );
 }
