@@ -7,7 +7,7 @@ import { api, errorText, fmtDay, many, num, useLoad } from "@/lib/client";
 import type { Season } from "@/lib/types";
 
 type Counts = Record<
-  "items" | "withPhoto" | "missingPairs" | "unassignedPhotos" | "raters" | "ratings" | "ratedItems" | "stores" | "submitted" | "cartons" | "pairs",
+  "items" | "withPhoto" | "missingPairs" | "unassignedPhotos" | "raters" | "ratings" | "ratedItems" | "shoes" | "stores" | "submitted" | "cartons" | "pairs",
   number
 >;
 
@@ -75,7 +75,7 @@ export default function SeasonPage() {
         </section>
         <section className="card p-5 space-y-4">
           <h2 className="font-semibold">התקדמות</h2>
-          {([["דגמים שקיבלו דירוג", c.ratedItems, c.items], ["סניפים ששלחו הזמנה", c.submitted, c.stores]] as const).map(([label, v, t]) => (
+          {([["דגמים שקיבלו דירוג", c.ratedItems, c.shoes], ["סניפים ששלחו הזמנה", c.submitted, c.stores]] as const).map(([label, v, t]) => (
             <div key={label} className="space-y-1.5">
               <p className="flex justify-between text-sm"><span>{label}</span><span className="text-muted">{v} מתוך {t}</span></p>
               <Progress value={v} total={t} label={label} />

@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { NextRequest, NextResponse } from "next/server";
-import { bad, handleApiError, requireUser, route } from "@/lib/api-utils";
+import { bad, readJson, requireUser, route } from "@/lib/api-utils";
+import { allModelRefs } from "@/lib/catalog";
 import { db } from "@/lib/db";
+import { shoeKey } from "@/lib/item-codes";
+import { isLevel } from "@/lib/levels";
 import { requireRatingOpen, VISIBLE } from "@/lib/season";
 
 /** When each of my ratings was given. The scores themselves come with /api/models. */
@@ -14,60 +16,37 @@ export const GET = route(async () => {
   };
 });
 
-export async function POST(req: NextRequest) {
-  try {
-    const user = await requireUser();
-    requireRatingOpen();
-    const body = await req.json();
-
-    const modelId = String(body.modelId || "");
-    const score = Number(body.score);
-
-    if (!modelId) throw bad("חובה לציין דגם");
-    if (!Number.isInteger(score) || score < 1 || score > 4) {
-      throw bad("ציון חייב להיות בין 1 ל-4");
-    }
-
-    const model = db.prepare(`SELECT m.id FROM models m WHERE m.id = ? AND ${VISIBLE}`).get(modelId);
-    if (!model) throw bad("דגם לא נמצא");
-
-    const existing = db
-      .prepare(`SELECT id FROM ratings WHERE user_id = ? AND model_id = ?`)
-      .get(user.id, modelId) as { id: string } | undefined;
-
-    if (existing) {
-      db.prepare(
-        `UPDATE ratings SET score = ?, updated_at = datetime('now') WHERE id = ?`
-      ).run(score, existing.id);
-    } else {
-      db.prepare(
-        `INSERT INTO ratings (id, user_id, model_id, score) VALUES (?, ?, ?, ?)`
-      ).run(randomUUID(), user.id, modelId, score);
-    }
-
-    db.prepare(`UPDATE users SET last_model_id = ?, last_seen_at = datetime('now') WHERE id = ?`).run(
-      modelId,
-      user.id
-    );
-
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    return handleApiError(err);
-  }
+/** The rated item together with its other size ranges, which always share its rating. */
+function sameShoe(id: string): string[] {
+  const all = allModelRefs();
+  const me = all.find((m) => m.id === id);
+  return me ? all.filter((m) => shoeKey(m) === shoeKey(me)).map((m) => m.id) : [];
 }
 
-export async function DELETE(req: NextRequest) {
-  try {
-    const user = await requireUser();
-    requireRatingOpen();
-    const body = await req.json();
-    const modelId = String(body.modelId || "");
-    if (!modelId) throw bad("חובה לציין דגם");
+export const POST = route(async (req: Request) => {
+  const user = await requireUser();
+  requireRatingOpen();
+  const { modelId, score } = await readJson(req);
+  if (!isLevel(score)) throw bad("ציון חייב להיות בין 1 ל-4");
+  const id = String(modelId || "");
+  if (!db.prepare(`SELECT m.id FROM models m WHERE m.id = ? AND ${VISIBLE}`).get(id)) throw bad("דגם לא נמצא");
+  const save = db.prepare(
+    `INSERT INTO ratings (id, user_id, model_id, score) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, model_id) DO UPDATE SET score = excluded.score, updated_at = datetime('now')`
+  );
+  db.transaction(() => {
+    for (const m of sameShoe(id)) save.run(randomUUID(), user.id, m, score);
+    db.prepare(`UPDATE users SET last_model_id = ?, last_seen_at = datetime('now') WHERE id = ?`).run(id, user.id);
+  })();
+});
 
-    db.prepare(`DELETE FROM ratings WHERE user_id = ? AND model_id = ?`).run(user.id, modelId);
-
-    return NextResponse.json({ ok: true });
-  } catch (err) {
-    return handleApiError(err);
-  }
-}
+export const DELETE = route(async (req: Request) => {
+  const user = await requireUser();
+  requireRatingOpen();
+  const id = String((await readJson(req)).modelId || "");
+  if (!id) throw bad("חובה לציין דגם");
+  const remove = db.prepare(`DELETE FROM ratings WHERE user_id = ? AND model_id = ?`);
+  db.transaction(() => {
+    for (const m of sameShoe(id)) remove.run(user.id, m);
+  })();
+});
