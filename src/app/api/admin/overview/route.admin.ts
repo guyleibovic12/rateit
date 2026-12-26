@@ -19,6 +19,13 @@ export const GET = route(async () => {
          JOIN models m ON m.id = o.model_id WHERE ${ORDERABLE}`
     )
     .get() as { cartons: number; pairs: number };
+  const stores = db
+    .prepare(
+      `SELECT s.id, s.name, o.submitted_at AS submittedAt,
+              EXISTS (SELECT 1 FROM draft_items d WHERE d.store_id = s.id) AS started
+         FROM stores s LEFT JOIN store_orders o ON o.store_id = s.id WHERE s.active = 1 ORDER BY s.name`
+    )
+    .all() as { id: string; name: string; submittedAt: number | null; started: number }[];
   return {
     season: getSeason(),
     counts: {
@@ -31,9 +38,10 @@ export const GET = route(async () => {
       shoes: new Set(active.map(shoeKey)).size,
       ratings: new Set(rated.map((r) => `${shoeKey(r)} ${r.userId}`)).size,
       ratedItems: new Set(rated.map(shoeKey)).size,
-      stores: one(`SELECT COUNT(*) n FROM stores WHERE active = 1`),
-      submitted: one(`SELECT COUNT(*) n FROM store_orders o JOIN stores s ON s.id = o.store_id WHERE s.active = 1`),
+      stores: stores.length,
+      submitted: stores.filter((s) => s.submittedAt).length,
       ...bought,
     },
+    waiting: stores.filter((s) => !s.submittedAt),
   };
 });

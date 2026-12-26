@@ -1,7 +1,7 @@
 import { bad, readJson, requireAdmin, route } from "@/lib/api-utils";
 import { imagesByModel } from "@/lib/catalog";
 import { db } from "@/lib/db";
-import { createModel } from "@/lib/modelWrite";
+import { createModel, setPairs } from "@/lib/modelWrite";
 import { IN_FILTER } from "@/lib/season";
 
 /** The whole catalog, hidden and filtered-out items included. */
@@ -22,4 +22,12 @@ export const POST = route(async (req: Request) => {
   const body = await readJson(req);
   if (!String(body.name ?? "").trim()) throw bad("שם דגם הוא שדה חובה");
   return { id: createModel(body) };
+});
+
+/** The same number of pairs in a carton for many models at once. */
+export const PATCH = route(async (req: Request) => {
+  await requireAdmin();
+  const { ids, pairs } = await readJson(req);
+  if (!Array.isArray(ids) || !ids.length || ids.length > 5000 || !ids.every((id) => typeof id === "string")) throw bad("לא נבחרו דגמים");
+  setPairs(ids, pairs);
 });
