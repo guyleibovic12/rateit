@@ -10,7 +10,7 @@ const rubik = Rubik({
 });
 
 export const metadata: Metadata = {
-  title: "papaya | דירוג והזמנת הקולקציה",
+  title: "ponpano | דירוג והזמנת הקולקציה",
   description: "מדרגים את הדגמים ומקבלים טיוטת הזמנה מוכנה",
   icons: { icon: "/favicon.svg", apple: "/apple-touch-icon.png" },
 };
