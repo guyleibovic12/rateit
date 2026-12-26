@@ -8,7 +8,7 @@ import { averageLevel, LEVELS, statsOf, type Level, type RatingStats } from "@/l
 import { downloadSheets } from "@/lib/spreadsheet";
 
 interface Item {
-  id: string; sku: string | null; name: string; brand: string | null; category: string | null; gender: string | null;
+  id: string; ids: string[]; sku: string | null; name: string; brand: string | null; category: string | null; gender: string | null;
   active: number; ordered: number; image: string | null;
 }
 interface Data {
@@ -56,7 +56,7 @@ export default function RatingsPage() {
   async function setActive(item: Item, active: boolean) {
     setBusy(true);
     try {
-      await api(`/api/models/${item.id}`, "PATCH", { active });
+      for (const id of item.ids) await api(`/api/models/${id}`, "PATCH", { active });
       setData((d) => d && { ...d, items: d.items.map((i) => (i.id === item.id ? { ...i, active: Number(active) } : i)) });
       setSaveError("");
     } catch (e) {

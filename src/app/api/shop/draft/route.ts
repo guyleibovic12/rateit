@@ -1,5 +1,6 @@
 import { ApiError, bad, readJson, requireStore, route } from "@/lib/api-utils";
 import { db } from "@/lib/db";
+import { shoeKey } from "@/lib/item-codes";
 import { proposeOrder } from "@/lib/proposal";
 import { getSeason, requireOrderingOpen, VISIBLE } from "@/lib/season";
 import { orderableItems } from "@/lib/shop";
@@ -16,10 +17,15 @@ export const POST = route(async (req: Request) => {
     throw new ApiError(409, "לסניף כבר יש הזמנה או טיוטה", { exists: true });
 
   const rated = db
-    .prepare(`SELECT r.model_id AS id, r.score FROM ratings r JOIN models m ON m.id = r.model_id WHERE r.user_id = ? AND ${VISIBLE}`)
-    .all(user.id) as { id: string; score: number }[];
+    .prepare(`SELECT m.id, m.sku, r.score FROM ratings r JOIN models m ON m.id = r.model_id WHERE r.user_id = ? AND ${VISIBLE}`)
+    .all(user.id) as { id: string; sku: string | null; score: number }[];
   if (!rated.length) throw bad("עדיין לא דירגת אף דגם");
-  const proposal = proposeOrder(orderableItems(), new Map(rated.map((r) => [r.id, r.score])), getSeason().rules);
+  // One rating covers every size range of the shoe, also one that joined the catalog later.
+  const byShoe = new Map(rated.map((r) => [shoeKey(r), r.score]));
+  const items = orderableItems();
+  const scores = new Map(items.flatMap((i) => (byShoe.has(shoeKey(i)) ? [[i.id, byShoe.get(shoeKey(i))!] as const] : [])));
+  const proposal = proposeOrder(items, scores, getSeason().rules);
+  const offered = new Set(items.map(shoeKey));
   const add = db.prepare(
     `INSERT INTO draft_items (store_id, model_id, cartons, score, suggested, reason) VALUES (?, ?, ?, ?, ?, ?)`
   );
@@ -27,5 +33,5 @@ export const POST = route(async (req: Request) => {
     db.prepare(`DELETE FROM draft_items WHERE store_id = ?`).run(store.id);
     for (const [id, s] of proposal) add.run(store.id, id, s.cartons, s.score, s.cartons, s.reason);
   })();
-  return { suggested: proposal.size, unavailable: rated.length - proposal.size };
+  return { suggested: proposal.size, unavailable: [...byShoe.keys()].filter((k) => !offered.has(k)).length };
 });

@@ -2,6 +2,7 @@ import { bad, readJson, requireAdmin, requireUser, route } from "@/lib/api-utils
 import { imagesByModel } from "@/lib/catalog";
 import { createModel } from "@/lib/modelWrite";
 import { db } from "@/lib/db";
+import { groupShoes, joinCodes } from "@/lib/item-codes";
 import { IN_FILTER, VISIBLE } from "@/lib/season";
 
 /**
@@ -24,7 +25,19 @@ export const GET = route(async (req: Request) => {
        ${full ? "" : `WHERE ${VISIBLE}`}
        ORDER BY m.category, m.gender, m.sku, m.created_at`
     )
-    .all(user.id) as { id: string }[];
+    .all(user.id) as { id: string; sku: string | null; sizes: string | null; myRating: number | null }[];
+  if (!full) {
+    // B and S are size ranges of the same shoe, so it is rated once.
+    return {
+      models: groupShoes(models).map((group) => ({
+        ...group[0],
+        sku: joinCodes(group),
+        sizes: [...new Set(group.map((m) => m.sizes).filter(Boolean))].join(", ") || null,
+        myRating: group.find((m) => m.myRating !== null)?.myRating ?? null,
+        images: images.get(group[0].id) ?? [],
+      })),
+    };
+  }
   return { models: models.map((m) => ({ ...m, images: images.get(m.id) ?? [] })) };
 });
 

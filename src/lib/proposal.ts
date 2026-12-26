@@ -1,5 +1,6 @@
 // Turns one person's ratings into a first draft of an order. It is only ever a
 // starting point: every quantity can be changed before the order is sent.
+import { shoeKey } from "./item-codes";
 import { isLevel, type Level } from "./levels";
 
 export interface ProposalRules {
@@ -52,23 +53,25 @@ export function proposeOrder(
     else chosen.push({ item, score });
   }
 
-  const perFamily = new Map<string, number>();
-  for (const { item } of chosen) perFamily.set(familyOf(item), (perFamily.get(familyOf(item)) ?? 0) + 1);
+  // Size ranges of one shoe (B and S) count as one choice.
+  const perFamily = new Map<string, Set<string>>();
+  for (const { item } of chosen) perFamily.set(familyOf(item), (perFamily.get(familyOf(item)) ?? new Set()).add(shoeKey(item)));
 
   // Best rated first, so the favourite color of each shoe keeps the full quantity.
   chosen.sort((a, b) => b.score - a.score || (a.item.sku ?? "").localeCompare(b.item.sku ?? ""));
-  const seenStyles = new Set<string>();
+  const mainColor = new Map<string, string>();
   for (const { item, score } of chosen) {
     const family = familyOf(item);
-    const inFamily = perFamily.get(family)!;
+    const inFamily = perFamily.get(family)!.size;
     const less: string[] = [];
     let cartons = rules.cartons[score];
     let more = "";
-    if (seenStyles.has(styleOf(item))) {
+    const color = shoeKey(item);
+    if (!mainColor.has(styleOf(item))) mainColor.set(styleOf(item), color);
+    if (mainColor.get(styleOf(item)) !== color) {
       cartons--;
       less.push("בחרת כבר צבע אחר של הדגם");
     }
-    seenStyles.add(styleOf(item));
     if (inFamily > rules.crowdedAbove) {
       cartons--;
       less.push(`בחרת הרבה דגמים ב${family}`);
