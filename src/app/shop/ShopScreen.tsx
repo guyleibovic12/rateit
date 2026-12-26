@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, Download, LayoutGrid, Maximize, RotateCcw, SlidersHorizontal, Store } from "lucide-react";
 import DepthPhoto from "@/components/DepthPhoto";
 import { Choice, Empty, Loading, Notice, Photo, Progress, SearchBox, Segments, Stepper, TopBar } from "@/components/ui";
@@ -208,7 +208,7 @@ function Lines({ items, choices }: { items: Item[]; choices: Choices }) {
       <h2 className="font-semibold mb-2">{group}</h2>
       <div className="card divide-y divide-border overflow-hidden">
         {list.map((i) => (
-          <div key={i.id} className="flex items-center gap-3 p-3">
+          <div key={i.id} className="offscreen flex items-center gap-3 p-3 [--h:5rem]">
             <Photo file={i.images[0]} alt="" className="w-14 h-14 rounded-lg shrink-0" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-medium truncate">{i.name}</p>
@@ -233,7 +233,7 @@ interface OrderProps {
 
 function Order({ data, storeName, signedIn, reload, notice, onMakeDraft }: OrderProps) {
   const { items, season } = data;
-  const lines = new Map(data.lines.map((l) => [l.id, l]));
+  const lines = useMemo(() => new Map(data.lines.map((l) => [l.id, l])), [data.lines]);
   const [choices, setChoices] = useState<Choices>(() => Object.fromEntries(data.lines.map((l) => [l.id, l.cartons])));
   const [submittedAt, setSubmittedAt] = useState(data.submittedAt);
   const [unsent, setUnsent] = useState(data.hasDraft);
@@ -249,23 +249,25 @@ function Order({ data, storeName, signedIn, reload, notice, onMakeDraft }: Order
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  // Autosave: at most one request at a time, always carrying the newest choices.
+  // Autosave: at most one request at a time, carrying what changed since the last one.
   const latest = useRef(choices);
-  const dirty = useRef(false);
+  const pending = useRef<Choices>({}); // changed and not saved yet
+  const isDirty = () => Object.keys(pending.current).length > 0;
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queue = useRef<Promise<void>>(Promise.resolve());
   const flush = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
     queue.current = queue.current.catch(() => {}).then(async () => {
-      if (!dirty.current) return;
-      dirty.current = false;
+      if (!isDirty()) return;
+      const changed = pending.current;
+      pending.current = {};
       setSaveState("saving");
       try {
-        await api("/api/shop", "PUT", { choices: latest.current });
+        await api("/api/shop", "PUT", { choices: changed });
         setSaveState("saved");
         setError("");
       } catch (e) {
-        dirty.current = true;
+        pending.current = { ...changed, ...pending.current };
         setSaveState("");
         setError(`הטיוטה לא נשמרה: ${errorText(e)}`);
         throw e;
@@ -274,23 +276,24 @@ function Order({ data, storeName, signedIn, reload, notice, onMakeDraft }: Order
     return queue.current;
   }, []);
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty.current) e.preventDefault(); };
+    const warn = (e: BeforeUnloadEvent) => { if (isDirty()) e.preventDefault(); };
     window.addEventListener("beforeunload", warn);
     return () => {
       window.removeEventListener("beforeunload", warn);
       // Moving to the rating screens must not lose the last tap.
-      if (dirty.current) void flush().catch(() => {});
+      if (isDirty()) void flush().catch(() => {});
     };
   }, [flush]);
 
-  function update(patch: Choices) {
+  const update = useCallback((patch: Choices) => {
     latest.current = { ...latest.current, ...patch };
-    dirty.current = true;
+    pending.current = { ...pending.current, ...patch };
     setChoices(latest.current);
     setUnsent(true);
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush().catch(() => {}), 500);
-  }
+  }, [flush]);
+  const enlarge = useCallback((n: number) => { setAt(n); setView("single"); window.scrollTo({ top: 0 }); }, []);
   const undecided = items.filter((i) => choices[i.id] === undefined);
 
   async function submit() {
@@ -299,7 +302,7 @@ function Order({ data, storeName, signedIn, reload, notice, onMakeDraft }: Order
     try {
       await flush().catch(() => {});
       const r = await api<{ submittedAt: number }>("/api/shop", "POST", { choices: latest.current });
-      dirty.current = false;
+      pending.current = {};
       setSubmittedAt(r.submittedAt);
       setUnsent(false);
       show("sent");
@@ -330,49 +333,11 @@ function Order({ data, storeName, signedIn, reload, notice, onMakeDraft }: Order
     matches(query, i.name, i.sku, i.brand));
   const totals = totalsOf(items, choices);
   const index = Math.min(at, shown.length - 1);
+  const place = new Map(shown.map((i, n) => [i.id, n]));
   const current = shown[index];
   const resetAt = <T,>(set: (v: T) => void) => (v: T) => { set(v); setAt(0); };
   const isDraft = unsent && data.lines.some((l) => l.suggested !== null);
   const activeFilters = Number(!!category) + Number(!!gender);
-
-  const card = (i: Item, large = false) => {
-    const q = choices[i.id];
-    const line = lines.get(i.id);
-    const suggested = line?.suggested ?? null;
-    return (
-      <article key={i.id} className={`card overflow-hidden ${large ? "flex flex-col" : "grid grid-cols-[7.5rem_minmax(0,1fr)] min-[430px]:flex min-[430px]:flex-col"} ${q ? "!border-success" : ""} ${large ? "md:flex-row max-w-4xl mx-auto w-full" : ""}`}>
-        <div className={large ? "aspect-square md:w-1/2" : "bg-white min-[430px]:aspect-square"}>
-          {large ? <DepthPhoto key={i.id} file={i.images[0]} alt={i.name} /> : (
-            <button type="button" className="block w-full h-full cursor-pointer" aria-label={`הגדלת ${i.name}`} onClick={() => { setAt(shown.indexOf(i)); setView("single"); window.scrollTo({ top: 0 }); }}>
-              <DepthPhoto file={i.images[0]} alt={i.name} zoom={false} />
-            </button>
-          )}
-        </div>
-        <div className={`flex-1 flex flex-col gap-3 ${large ? "p-4 md:p-7 md:justify-center" : "p-3 min-[430px]:p-4"}`}>
-          <div>
-            <h3 className={`font-semibold ${large ? "text-2xl" : ""}`}>{i.name}</h3>
-            <p className="text-xs text-muted mt-1"><bdi>{i.sku}</bdi></p>
-            <p className="text-xs text-muted mt-0.5">{[i.sizes && `מידות ${i.sizes}`, `${i.pairs} זוגות בקרטון`].filter(Boolean).join(" · ")}</p>
-            {large && i.notes && <p className="text-sm mt-2">{i.notes}</p>}
-          </div>
-          {line?.score && suggested !== null && (
-            <div className={`lvl-${line.score} lvl-soft rounded-xl px-3 py-2.5 text-xs`}>
-              <p className="font-bold">{suggested ? `הצענו ${cartonsText(suggested)}` : "הצענו לא להזמין"}</p>
-              <p className="mt-0.5 text-foreground">{line.reason}</p>
-              {q !== suggested && (
-                <button type="button" className="mt-1.5 inline-flex items-center gap-1 font-semibold underline underline-offset-2 cursor-pointer" onClick={() => update({ [i.id]: suggested })}><RotateCcw size={12} /> חזרה להצעה</button>
-              )}
-            </div>
-          )}
-          <div className={`flex flex-wrap items-center justify-between gap-2 ${large ? "" : "mt-auto"}`}>
-            <Stepper label={`קרטונים של ${i.name}`} value={q} onChange={(v) => update({ [i.id]: v })} />
-            <button type="button" aria-pressed={q === 0} className={`btn btn-sm !min-h-10 ${q === 0 ? "!bg-foreground !text-background" : ""}`} onClick={() => update({ [i.id]: 0 })}>לא להזמין</button>
-          </div>
-          <p className="text-xs text-muted">{q === undefined ? "עוד לא הוחלט. כמה קרטונים להביא?" : q === 0 ? "לא יוזמן" : `${cartonsText(q)}, ${num(q * i.pairs)} זוגות`}</p>
-        </div>
-      </article>
-    );
-  };
 
   return (
     <>
@@ -445,12 +410,12 @@ function Order({ data, storeName, signedIn, reload, notice, onMakeDraft }: Order
                 <span className="text-sm text-muted">{index + 1} מתוך {shown.length}</span>
                 <button className="btn" disabled={index >= shown.length - 1} onClick={() => setAt(index + 1)}>הבא <ChevronLeft size={18} /></button>
               </div>
-              {card(current, true)}
+              <ItemCard key={current.id} item={current} q={choices[current.id]} line={lines.get(current.id)} large onChange={update} place={index} onEnlarge={enlarge} />
             </>
           ) : [...groupBy(shown, familyOf)].map(([group, list]) => (
             <section key={group}>
               <h2 className="font-semibold mb-2.5 mt-3">{group} <span className="text-sm font-normal text-muted">({list.length})</span></h2>
-              <div className="grid grid-cols-1 min-[430px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">{list.map((i) => card(i))}</div>
+              <div className="grid grid-cols-1 min-[430px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">{list.map((i) => <ItemCard key={i.id} item={i} q={choices[i.id]} line={lines.get(i.id)} onChange={update} place={place.get(i.id)!} onEnlarge={enlarge} />)}</div>
             </section>
           ))}
         </main>
@@ -470,3 +435,50 @@ function Order({ data, storeName, signedIn, reload, notice, onMakeDraft }: Order
     </>
   );
 }
+
+interface CardProps {
+  item: Item;
+  q: number | undefined;
+  line: Line | undefined;
+  large?: boolean;
+  onChange: (patch: Choices) => void;
+  place: number;
+  onEnlarge: (place: number) => void;
+}
+/** Remembered, so that a tap redraws one card and not the whole catalog. */
+const ItemCard = memo(function ItemCard({ item: i, q, line, large = false, onChange, place, onEnlarge }: CardProps) {
+  const suggested = line?.suggested ?? null;
+  return (
+    <article className={`card overflow-hidden ${large ? "flex flex-col" : "offscreen grid grid-cols-[7.5rem_minmax(0,1fr)] min-[430px]:flex min-[430px]:flex-col"} ${q ? "!border-success" : ""} ${large ? "md:flex-row max-w-4xl mx-auto w-full" : ""}`}>
+      <div className={large ? "aspect-square md:w-1/2" : "bg-white min-[430px]:aspect-square"}>
+        {large ? <DepthPhoto key={i.id} file={i.images[0]} alt={i.name} /> : (
+          <button type="button" className="block w-full h-full cursor-pointer" aria-label={`הגדלת ${i.name}`} onClick={() => onEnlarge(place)}>
+            <DepthPhoto file={i.images[0]} alt={i.name} zoom={false} />
+          </button>
+        )}
+      </div>
+      <div className={`flex-1 flex flex-col gap-3 ${large ? "p-4 md:p-7 md:justify-center" : "p-3 min-[430px]:p-4"}`}>
+        <div>
+          <h3 className={`font-semibold ${large ? "text-2xl" : ""}`}>{i.name}</h3>
+          <p className="text-xs text-muted mt-1"><bdi>{i.sku}</bdi></p>
+          <p className="text-xs text-muted mt-0.5">{[i.sizes && `מידות ${i.sizes}`, `${i.pairs} זוגות בקרטון`].filter(Boolean).join(" · ")}</p>
+          {large && i.notes && <p className="text-sm mt-2">{i.notes}</p>}
+        </div>
+        {line?.score && suggested !== null && (
+          <div className={`lvl-${line.score} lvl-soft rounded-xl px-3 py-2.5 text-xs`}>
+            <p className="font-bold">{suggested ? `הצענו ${cartonsText(suggested)}` : "הצענו לא להזמין"}</p>
+            <p className="mt-0.5 text-foreground">{line.reason}</p>
+            {q !== suggested && (
+              <button type="button" className="mt-1.5 inline-flex items-center gap-1 font-semibold underline underline-offset-2 cursor-pointer" onClick={() => onChange({ [i.id]: suggested })}><RotateCcw size={12} /> חזרה להצעה</button>
+            )}
+          </div>
+        )}
+        <div className={`flex flex-wrap items-center justify-between gap-2 ${large ? "" : "mt-auto"}`}>
+          <Stepper label={`קרטונים של ${i.name}`} value={q} onChange={(v) => onChange({ [i.id]: v })} />
+          <button type="button" aria-pressed={q === 0} className={`btn btn-sm !min-h-10 ${q === 0 ? "!bg-foreground !text-background" : ""}`} onClick={() => onChange({ [i.id]: 0 })}>לא להזמין</button>
+        </div>
+        <p className="text-xs text-muted">{q === undefined ? "עוד לא הוחלט. כמה קרטונים להביא?" : q === 0 ? "לא יוזמן" : `${cartonsText(q)}, ${num(q * i.pairs)} זוגות`}</p>
+      </div>
+    </article>
+  );
+});

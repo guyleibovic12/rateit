@@ -11,8 +11,9 @@ export const GET = route(async () => {
   const items = db
     .prepare(
       `SELECT m.id, m.sku, m.name, m.brand, m.category, m.gender, m.active,
-              (SELECT COALESCE(SUM(cartons), 0) FROM order_items o WHERE o.model_id = m.id) AS ordered
-         FROM models m WHERE ${IN_FILTER} ORDER BY m.category, m.sku, m.name`
+              COALESCE(o.cartons, 0) AS ordered
+         FROM models m LEFT JOIN (SELECT model_id, SUM(cartons) AS cartons FROM order_items GROUP BY model_id) o ON o.model_id = m.id
+        WHERE ${IN_FILTER} ORDER BY m.category, m.sku, m.name`
     )
     .all() as { id: string; sku: string | null; active: number; ordered: number }[];
   const votes = db

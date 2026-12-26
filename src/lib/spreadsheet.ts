@@ -40,7 +40,19 @@ export async function downloadSheets(name: string, sheets: { name: string; rows:
     }));
     XLSX.utils.book_append_sheet(book, sheet, s.name);
   }
-  XLSX.writeFile(book, `${name.replace(/[\\/:*?"<>|]/g, "-")}.xlsx`);
+  XLSX.writeFile(book, `${name.replace(/[\\/:*?"<>|]/g, "-")}.xlsx`, { compression: true });
+}
+
+/**
+ * An order as a file to load into Priority: the item code exactly as it came from
+ * the item card, and the quantity in pairs, which is the unit Priority counts in.
+ * Nothing that was not ordered, and no totals, because every row is loaded.
+ */
+export function priorityRows(lines: { store: string; sku: string; cartons: number; pairs: number }[], manyStores: boolean): Cell[][] {
+  const rows = lines
+    .filter((l) => l.sku && l.cartons > 0)
+    .map((l) => [...(manyStores ? [l.store] : []), l.sku, l.cartons * l.pairs]);
+  return [[...(manyStores ? ["סניף"] : []), 'מק"ט', "כמות"], ...rows];
 }
 
 // ── catalog import ──

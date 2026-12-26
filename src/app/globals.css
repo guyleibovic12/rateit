@@ -117,6 +117,11 @@ textarea {
   .card {
     @apply bg-surface border border-border rounded-2xl;
   }
+  /* Long lists: what is off the screen is not laid out or painted until it is near. */
+  .offscreen {
+    content-visibility: auto;
+    contain-intrinsic-size: auto var(--h, 18rem);
+  }
   .input {
     @apply w-full rounded-xl bg-surface border border-border px-3.5 min-h-11 text-base sm:text-sm text-foreground outline-none transition focus:border-accent;
   }

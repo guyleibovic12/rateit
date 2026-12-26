@@ -55,7 +55,6 @@ export function setupSchema(db: SchemaDb) {
       UNIQUE(user_id, model_id)
     );
 
-    CREATE INDEX IF NOT EXISTS idx_ratings_user ON ratings(user_id);
     CREATE INDEX IF NOT EXISTS idx_ratings_model ON ratings(model_id);
 
     -- One session table for every role. Only a hash of the token is stored.
@@ -107,7 +106,10 @@ export function setupSchema(db: SchemaDb) {
       pairs INTEGER NOT NULL,
       PRIMARY KEY (store_id, model_id)
     );
-    CREATE INDEX IF NOT EXISTS idx_order_items_model ON order_items(model_id);
+
+    -- Not needed, and every index adds a write to each saved row.
+    DROP INDEX IF EXISTS idx_ratings_user;
+    DROP INDEX IF EXISTS idx_order_items_model;
   `);
 
   // Columns added to databases created before rating and ordering became one flow.

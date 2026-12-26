@@ -197,7 +197,7 @@ export default function RateHomePage() {
             <button
               key={m.id}
               onClick={() => router.push(`/rate/model?id=${m.id}`)}
-              className="text-right bg-surface border border-border rounded-xl overflow-hidden active:scale-[0.98] transition"
+              className="offscreen text-right bg-surface border border-border rounded-xl overflow-hidden active:scale-[0.98] transition"
             >
               <div className="relative aspect-square w-full bg-white">
                 <Photo file={m.images[0]} alt={m.name} className="w-full h-full" />

@@ -26,7 +26,7 @@ const FIELDS = ["brand", "category", "gender", "sizes", "notes", "series", "para
  * value, and ratings and decisions are never touched.
  */
 export function importItems(items: ItemInput[]) {
-  const byCode = db.prepare(`SELECT id FROM models WHERE sku = ?`);
+  const byCode = db.prepare(`SELECT id FROM models WHERE sku = ? AND sku != ''`);
   const byName = db.prepare(`SELECT id FROM models WHERE name = ? AND (sku IS NULL OR sku = '')`);
   const update = db.prepare(
     `UPDATE models SET name = COALESCE(?, name), skus = COALESCE(?, skus),
