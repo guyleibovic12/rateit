@@ -65,7 +65,7 @@ export default function HomePage() {
       </div>
       <div className="w-full max-w-sm space-y-8">
         <div className="text-center space-y-2">
-          <h1 className="rounded-2xl bg-[#262625] text-white px-8 py-9 mb-5">
+          <h1 className="px-8 mb-6">
             <Logo className="w-full h-auto" />
           </h1>
           <p className="text-muted">מדרגים את הדגמים ומקבלים טיוטת הזמנה</p>
