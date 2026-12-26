@@ -9,15 +9,15 @@ import { useSession } from "@/lib/client";
 
 // In the order the season runs.
 const NAV = [
-  { href: "/admin", label: "העונה", icon: LayoutDashboard },
-  { href: "/admin/items", label: "קטלוג", icon: Package },
-  { href: "/admin/photos", label: "תמונות", icon: Images },
-  { href: "/admin/ratings", label: "דירוגים", icon: Star },
-  { href: "/admin/stores", label: "סניפים", icon: Store },
-  { href: "/admin/orders", label: "הזמנות", icon: ClipboardList },
+  { href: "/", label: "העונה", icon: LayoutDashboard },
+  { href: "/items", label: "קטלוג", icon: Package },
+  { href: "/photos", label: "תמונות", icon: Images },
+  { href: "/ratings", label: "דירוגים", icon: Star },
+  { href: "/stores", label: "סניפים", icon: Store },
+  { href: "/orders", label: "הזמנות", icon: ClipboardList },
 ];
 
-export default function AdminLayout({ children }: { children: React.ReactNode }) {
+export default function AdminFrame({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const { session, season, error } = useSession();
   const ready = !!session;

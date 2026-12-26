@@ -33,11 +33,11 @@ export default function SeasonPage() {
   }
 
   const todo = [
-    !c.items && { text: "הקטלוג ריק. מתחילים מהעלאת קובץ הדגמים.", href: "/admin/items", cta: "לקטלוג" },
-    c.items > c.withPhoto && { text: `${many(c.items - c.withPhoto, "דגם אחד", "דגמים")} בלי תמונה`, href: "/admin/photos", cta: "העלאת תמונות" },
-    c.unassignedPhotos > 0 && { text: c.unassignedPhotos === 1 ? "תמונה אחת לא שויכה לדגם" : `${c.unassignedPhotos} תמונות לא שויכו לדגם`, href: "/admin/photos", cta: "שיוך" },
-    c.missingPairs > 0 && { text: c.missingPairs === 1 ? "לדגם אחד חסר מספר זוגות בקרטון, ולכן אי אפשר להזמין אותו" : `ל-${c.missingPairs} דגמים חסר מספר זוגות בקרטון, ולכן אי אפשר להזמין אותם`, href: "/admin/items?show=pairs", cta: "השלמה" },
-    !c.stores && { text: "עוד לא הוגדרו סניפים", href: "/admin/stores", cta: "הוספת סניף" },
+    !c.items && { text: "הקטלוג ריק. מתחילים מהעלאת קובץ הדגמים.", href: "/items", cta: "לקטלוג" },
+    c.items > c.withPhoto && { text: `${many(c.items - c.withPhoto, "דגם אחד", "דגמים")} בלי תמונה`, href: "/photos", cta: "העלאת תמונות" },
+    c.unassignedPhotos > 0 && { text: c.unassignedPhotos === 1 ? "תמונה אחת לא שויכה לדגם" : `${c.unassignedPhotos} תמונות לא שויכו לדגם`, href: "/photos", cta: "שיוך" },
+    c.missingPairs > 0 && { text: c.missingPairs === 1 ? "לדגם אחד חסר מספר זוגות בקרטון, ולכן אי אפשר להזמין אותו" : `ל-${c.missingPairs} דגמים חסר מספר זוגות בקרטון, ולכן אי אפשר להזמין אותם`, href: "/items?show=pairs", cta: "השלמה" },
+    !c.stores && { text: "עוד לא הוגדרו סניפים", href: "/stores", cta: "הוספת סניף" },
   ].filter((x) => !!x);
 
   return (
@@ -51,7 +51,7 @@ export default function SeasonPage() {
         : !season.orderingOpen ? <Notice type="info">התאריך האחרון להזמנות עבר, ולכן אי אפשר להזמין. אפשר להאריך אותו בהגדרות.</Notice>
         : <Notice type="success">הדירוג וההזמנות פתוחים.</Notice>}
 
-      {season.param22 && <Notice type="info">מוצגים רק דגמים שפרמטר 22 שלהם הוא {season.param22}. <Link className="underline font-medium" href="/admin/items">שינוי בקטלוג</Link></Notice>}
+      {season.param22 && <Notice type="info">מוצגים רק דגמים שפרמטר 22 שלהם הוא {season.param22}. <Link className="underline font-medium" href="/items">שינוי בקטלוג</Link></Notice>}
 
       <section className="grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Stat label="דגמים בקטלוג" value={num(c.items)} sub={`${c.withPhoto} עם תמונה`} />

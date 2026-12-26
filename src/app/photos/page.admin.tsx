@@ -14,7 +14,7 @@ const BATCH = 20;
 const BATCH_BYTES = 16 * 1024 * 1024;
 
 export default function PhotosPage() {
-  const models = useLoad<{ models: ModelRow[] }>("/api/models?all=1");
+  const models = useLoad<{ models: ModelRow[] }>("/api/models");
   const images = useLoad<{ images: ModelImage[] }>("/api/images");
   const [target, setTarget] = useState("");
   const [show, setShow] = useState("");

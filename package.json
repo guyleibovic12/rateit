@@ -4,8 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "dev:admin": "node scripts/admin.mjs dev -p 3001",
     "build": "next build",
+    "build:admin": "node scripts/admin.mjs build",
     "start": "next start",
+    "start:admin": "node scripts/admin.mjs start -p 3001",
     "lint": "eslint"
   },
   "dependencies": {

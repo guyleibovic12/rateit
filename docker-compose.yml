@@ -17,25 +17,24 @@ services:
       - PORT=3000
       - DATA_DIR=/app/data
 
-  # The manager's site: the same app on the same data, with only the admin screens.
+  # The manager's application, separate from the app and on the same data.
   # It has NO sign-in: whoever can reach this address is the manager.
   rateit-admin:
     build:
       context: .
       args:
-        NEXT_PUBLIC_GA_MEASUREMENT_ID: ${NEXT_PUBLIC_GA_MEASUREMENT_ID:-}
-    image: rateit-app
+        SITE: admin
+    image: rateit-admin
     container_name: rateit-admin
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3001:3000"
+      - "127.0.0.1:3001:3001"
     volumes:
       - rateit_data:/app/data
     environment:
       - NODE_ENV=production
-      - PORT=3000
+      - PORT=3001
       - DATA_DIR=/app/data
-      - ADMIN_SITE=1
     depends_on:
       rateit:
         condition: service_healthy # it creates or upgrades the database first
@@ -46,7 +45,7 @@ services:
   # "docker-tunnel" profile) — enable with: docker compose --profile docker-tunnel up -d
   # Create the tunnel + public hostname in the Cloudflare Zero Trust dashboard
   # (Networks > Tunnels), pointing one hostname at http://rateit:3000 and another
-  # at http://rateit-admin:3000, then put the tunnel token in .env as CLOUDFLARE_TUNNEL_TOKEN.
+  # at http://rateit-admin:3001, then put the tunnel token in .env as CLOUDFLARE_TUNNEL_TOKEN.
   cloudflared:
     image: cloudflare/cloudflared:latest
     container_name: rateit-cloudflared
